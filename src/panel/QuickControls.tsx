@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Activity, Bluetooth, BluetoothOff, Lock, Moon, Power, PowerOff, RotateCcw, SlidersHorizontal, Volume2, VolumeX } from "lucide-react";
+import { Activity, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning, Bluetooth, BluetoothOff, Gamepad2, Lock, Moon, Power, PowerOff, RotateCcw, SlidersHorizontal, Volume2, VolumeX } from "lucide-react";
 import { invoke } from "../lib/ipc";
 import { usePanelStore } from "./store";
 import { Mixer } from "./Mixer";
@@ -11,6 +11,8 @@ export type PcState = Sound & { bluetooth: boolean | null };
 export type AppRow = { key: string; name: string; percent: number; muted: boolean; active: boolean; icon: string | null };
 export type Output = { id: string; name: string; percent: number; muted: boolean; default: boolean };
 export type PowerAction = "lock" | "sleep" | "restart" | "shutdown";
+/** Miroir de `oniris_core::general::pc::Battery`. */
+export type Battery = { name: string; percent: number; gamepad: boolean; approx: boolean };
 
 export const pcIpc = {
   state: () => invoke<PcState>("pc_state"),
@@ -25,6 +27,7 @@ export const pcIpc = {
   taskManager: () => invoke<void>("pc_task_manager"),
   windowsSettings: () => invoke<void>("pc_windows_settings"),
   power: (action: PowerAction) => invoke<void>("pc_power", { action }),
+  batteries: () => invoke<Battery[]>("pc_batteries"),
 };
 
 /** Une écriture en vol au plus ; la dernière valeur demandée part à la fin de la précédente (curseur qu'on glisse). */
@@ -44,8 +47,8 @@ export function latest<T>(send: (v: T) => Promise<unknown>, onError: (e: unknown
   return { push, busy: () => busy };
 }
 
-/** Molette sur un curseur : ±2 %, sans faire défiler le panneau (écouteur non passif, React les rend passifs). */
-export function useWheelStep(ref: RefObject<HTMLElement | null>, step: (delta: number) => void) {
+/** Molette sur un curseur : ±`by` %, sans faire défiler le panneau (écouteur non passif, React les rend passifs). */
+export function useWheelStep(ref: RefObject<HTMLElement | null>, step: (delta: number) => void, by = 2) {
   const cb = useRef(step);
   cb.current = step;
   useEffect(() => {
@@ -54,11 +57,11 @@ export function useWheelStep(ref: RefObject<HTMLElement | null>, step: (delta: n
     const onWheel = (e: WheelEvent) => {
       if ((el as HTMLInputElement).disabled || e.deltaY === 0) return;
       e.preventDefault();
-      cb.current(e.deltaY < 0 ? 2 : -2);
+      cb.current(e.deltaY < 0 ? by : -by);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [ref]);
+  }, [ref, by]);
 }
 
 /** Relecture toutes les 3 s tant que `on` (le volume a pu changer ailleurs : clavier, Windows, casque). */
@@ -114,6 +117,26 @@ function PowerMenu({ onError }: { onError: (e: unknown) => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Batteries des périphériques connectés : relues à l'ouverture puis toutes les 60 s ; rien sans périphérique. */
+function Batteries({ open }: { open: boolean }) {
+  const [list, setList] = useState<Battery[]>([]);
+  usePoll(open, () => { pcIpc.batteries().then(setList, () => setList([])); }, 60_000);
+  if (list.length === 0) return null;
+  return (
+    <ul className="qc-bat" aria-label="Batteries">
+      {list.map((b) => {
+        const Icon = b.gamepad ? Gamepad2 : b.percent < 15 ? BatteryWarning : b.percent < 40 ? BatteryLow : b.percent < 75 ? BatteryMedium : BatteryFull;
+        const label = `${b.name} : ${b.approx ? "environ " : ""}${b.percent} %`;
+        return (
+          <li key={b.name} className={b.percent < 15 ? "low" : undefined} title={label} aria-label={label}>
+            <Icon size={13} aria-hidden="true" /><span aria-hidden="true">{b.percent} %</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -180,6 +203,7 @@ export function QuickControls() {
         <button type="button" className="qc-btn" aria-label="Paramètres Windows" title="Paramètres Windows" onClick={() => pcIpc.windowsSettings().catch(fail)}><SlidersHorizontal size={14} /></button>
         <PowerMenu onError={fail} />
       </div>
+      <Batteries open={open} />
       <div className="qc-err" role="status">{err}</div>
     </div>
   );

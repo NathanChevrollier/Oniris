@@ -29,7 +29,12 @@
 .mu-scrub i.drag{transition:none}
 .mu-scrub i::after{content:"";position:absolute;right:-6px;top:-4px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 .mu-times{display:flex;justify-content:space-between;font-size:11px;color:var(--txt3);margin-top:4px;font-variant-numeric:tabular-nums}
-.mu-ctrls{display:flex;justify-content:center;align-items:center;gap:26px;margin:-6px 0 0}
+.mu-ctrls{position:relative;display:flex;justify-content:center;align-items:center;gap:26px;margin:-6px 0 0}
+/* Volume Spotify : discret, à droite des commandes, sans décaler leur centrage. */
+.mu-vol{position:absolute;right:0;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:4px;opacity:.7;transition:opacity .2s}
+.mu-vol:hover,.mu-vol:focus-within{opacity:1}
+.mu-vol .qc-vol{width:64px}
+.card .mu-ctrls .mu-vol button:disabled{opacity:.4;cursor:default}
 .card .mu-ctrls button{margin:0;padding:0;height:auto;border:0;background:none;color:#fff;opacity:.85;transition:transform .2s var(--ease),opacity .2s}
 .card .mu-ctrls button:hover:enabled{opacity:1;transform:scale(1.12);background:none}
 .card .mu-ctrls button.pp{width:40px;height:40px;border-radius:50%;justify-content:center;background:#fff;color:#111;opacity:1;box-shadow:0 8px 24px rgba(255,255,255,.2)}

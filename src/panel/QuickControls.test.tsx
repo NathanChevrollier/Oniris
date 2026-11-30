@@ -66,7 +66,7 @@ it("son indisponible : raison au survol ; molette ±2 % sur le curseur", async (
   await vi.waitFor(() => expect(vol).toHaveBeenLastCalledWith(40));
 });
 
-it("mélangeur : une ligne par application, curseur et muet par appli", async () => {
+it("mélangeur : une ligne par application, curseur, et l'icône coupe/rétablit l'appli ou la sortie", async () => {
   setup();
   vi.spyOn(pcIpc, "sound").mockResolvedValue({ volume: { percent: 40, muted: false } });
   vi.spyOn(pcIpc, "apps").mockResolvedValue([{ key: "discord", name: "Discord", percent: 80, muted: false, active: true, icon: null }]);
@@ -78,5 +78,24 @@ it("mélangeur : une ligne par application, curseur et muet par appli", async ()
   expect(setApp).toHaveBeenCalledWith("discord", 30, null);
   await userEvent.click(screen.getByRole("button", { name: "Couper Discord" }));
   await vi.waitFor(() => expect(setApp).toHaveBeenLastCalledWith("discord", null, true));
+  const icon = screen.getByRole("button", { name: "Rétablir Discord" });
+  expect(icon).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(icon);
+  expect(setApp).toHaveBeenLastCalledWith("discord", null, false);
+  const setOut = vi.spyOn(pcIpc, "setOutput").mockResolvedValue();
   expect(screen.getByRole("slider", { name: "Volume de Casque" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Couper Casque" }));
+  expect(setOut).toHaveBeenLastCalledWith("x", null, true);
+});
+
+it("batteries : pastilles nom et % seulement s'il y a un périphérique", async () => {
+  vi.spyOn(pcIpc, "batteries").mockResolvedValue([]);
+  setup();
+  await screen.findByRole("slider", { name: "Volume" });
+  expect(screen.queryByRole("list", { name: "Batteries" })).toBeNull();
+  cleanup();
+  vi.spyOn(pcIpc, "batteries").mockResolvedValue([{ name: "Manette Xbox 1", percent: 5, gamepad: true, approx: true }, { name: "LIFT", percent: 65, gamepad: false, approx: false }]);
+  setup();
+  expect(await screen.findByRole("listitem", { name: "Manette Xbox 1 : environ 5 %" })).toHaveClass("low");
+  expect(screen.getByRole("listitem", { name: "LIFT : 65 %" })).toBeInTheDocument();
 });

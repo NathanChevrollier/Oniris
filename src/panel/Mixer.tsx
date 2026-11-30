@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { AppWindow, AudioLines, Speaker, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+import { AppWindow, AudioLines, Speaker, type LucideIcon } from "lucide-react";
 import { clamp, latest, pcIpc, usePoll, useWheelStep, type AppRow, type Output } from "./QuickControls";
 
 type Row = { name: string; percent: number; muted: boolean; icon?: string | null; note: string; idle?: boolean };
 type SetFn = (percent: number | null, muted: boolean | null) => Promise<void>;
 
-/** Une ligne : icône, nom, curseur (glisser, clic, molette ±2 %) et muet. La relecture n'écrase pas un glissé en cours. */
+/** Une ligne : icône (clic : muet), nom, curseur (glisser, clic, molette ±2 %). La relecture n'écrase pas un glissé en cours. */
 function MixRow({ row, Icon, onSet, onError }: { row: Row; Icon: LucideIcon; onSet: SetFn; onError: (e: unknown) => void }) {
   const [v, setV] = useState({ percent: row.percent, muted: row.muted });
   const touched = useRef(0);
@@ -24,16 +24,16 @@ function MixRow({ row, Icon, onSet, onError }: { row: Row; Icon: LucideIcon; onS
     writer.push(p);
   };
   useWheelStep(input, (d) => setPercent(clamp(v.percent + d)));
+  const label = `${v.muted ? "Rétablir" : "Couper"} ${row.name}`;
   return (
     <li className={`mx-row${row.idle ? " idle" : ""}`} title={row.note}>
-      {row.icon ? <img src={row.icon} alt="" width={16} height={16} /> : <Icon size={15} aria-hidden="true" />}
-      <span className="mx-name">{row.name}</span>
-      <input ref={input} type="range" className="qc-vol" min={0} max={100} step={1} aria-label={`Volume de ${row.name}`} aria-valuetext={`${v.percent} %`}
-        value={v.percent} style={{ "--v": `${v.percent}%` } as CSSProperties} onChange={(e) => setPercent(Number(e.target.value))} />
-      <button type="button" className="qc-btn" aria-pressed={v.muted} aria-label={v.muted ? `Rétablir ${row.name}` : `Couper ${row.name}`}
+      <button type="button" className={`mx-ico${v.muted ? " muted" : ""}`} aria-pressed={v.muted} aria-label={label} title={label}
         onClick={() => { touched.current = Date.now(); setV({ ...v, muted: !v.muted }); set.current(null, !v.muted).catch(fail.current); }}>
-        {v.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+        {row.icon ? <img src={row.icon} alt="" width={16} height={16} /> : <Icon size={15} aria-hidden="true" />}
       </button>
+      <span className="mx-name">{row.name}</span>
+      <input ref={input} type="range" className="qc-vol" min={0} max={100} step={1} aria-label={`Volume de ${row.name}`} aria-valuetext={v.muted ? "coupé" : `${v.percent} %`}
+        value={v.percent} style={{ "--v": `${v.percent}%` } as CSSProperties} onChange={(e) => setPercent(Number(e.target.value))} />
     </li>
   );
 }

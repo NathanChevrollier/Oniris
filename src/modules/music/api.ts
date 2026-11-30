@@ -46,6 +46,8 @@ export const musicIpc = {
   setFavorites: (ids: string[]): Promise<void> => isTauri ? invoke("music_set_favorites", { ids }) : Promise.resolve(),
   playPlaylist: (id: string) => call("music_play_playlist", { id }),
   transfer: (deviceId: string) => call("music_transfer", { deviceId }),
+  /** Volume du lecteur Spotify actif (Web API, Premium). */
+  volume: (percent: number) => call("music_volume", { percent }),
   /** Appareils Spotify ; liste vide si l'appel échoue. */
   devices: async (): Promise<Device[]> => {
     if (!isTauri) return FAKE_DEVICES;

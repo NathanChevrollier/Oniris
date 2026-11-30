@@ -4,6 +4,7 @@ import { it, expect, vi, afterEach, beforeEach } from "vitest";
 import { Ambient, MusicCard, positionAt } from "./MusicCard";
 import { musicIpc, type NowPlaying, type PlaylistsView } from "./api";
 import { usePanelStore } from "../../panel/store";
+import { pcIpc } from "../../panel/QuickControls";
 import type { ToolOutcome } from "../../lib/ipc";
 
 // Compte les rendus de la carte (Card est redessinée à chaque rendu de MusicCard).
@@ -78,12 +79,12 @@ it("la position avance localement et se borne à la durée", () => {
 it("un seul requestAnimationFrame tant que ça joue, aucun en pause ni panneau fermé", async () => {
   const raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
   setup(track());
-  await screen.findByRole("slider");
+  await screen.findByRole("slider", { name: "Position" });
   expect(raf).toHaveBeenCalledTimes(1);
   cleanup();
   raf.mockClear();
   setup(track({ playing: false }));
-  await screen.findByRole("slider");
+  await screen.findByRole("slider", { name: "Position" });
   expect(raf).not.toHaveBeenCalled();
   cleanup();
   usePanelStore.setState({ open: false });
@@ -128,7 +129,7 @@ it("les couleurs sont posées en --ambient-1/2/3 ; sans couleurs, ambiance par d
 
 it("onColors reçoit les couleurs de la pochette", async () => {
   const { onColors } = setup(track());
-  await screen.findByRole("slider");
+  await screen.findByRole("slider", { name: "Position" });
   expect(onColors).toHaveBeenLastCalledWith(["#ff7448", "#ff3d7f", "#7b4dff"]);
 });
 
@@ -171,7 +172,7 @@ it("la progression ne redessine que la barre, pas la carte", async () => {
   vi.spyOn(musicIpc, "devices").mockResolvedValue([]);
   render(<MusicCard />);
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-  const bar = screen.getByRole("slider");
+  const bar = screen.getByRole("slider", { name: "Position" });
   const before = cardRenders.n;
   const v0 = Number(bar.getAttribute("aria-valuenow"));
   await act(async () => { vi.advanceTimersByTime(3000); });
@@ -194,21 +195,21 @@ it("la boucle s'arrête en fin de piste et ne démarre pas sans durée", async (
   cleanup();
   raf.mockClear();
   setup(track({ duration_ms: 0 }));
-  await screen.findByRole("slider");
+  await screen.findByRole("slider", { name: "Position" });
   expect(raf).not.toHaveBeenCalled();
 });
 
 it("durée inconnue : barre désactivée, aucun seek ; Home et End ; seul le bouton principal glisse", async () => {
   const seek = vi.spyOn(musicIpc, "seek").mockResolvedValue(done);
   setup(track({ duration_ms: 0, playing: false }));
-  const bar = await screen.findByRole("slider");
+  const bar = await screen.findByRole("slider", { name: "Position" });
   expect(bar.getAttribute("aria-disabled")).toBe("true");
   fireEvent.keyDown(bar, { key: "ArrowRight" });
   fireEvent.keyDown(bar, { key: "End" });
   expect(seek).not.toHaveBeenCalled();
   cleanup();
   setup(track({ playing: false }));
-  const b2 = await screen.findByRole("slider");
+  const b2 = await screen.findByRole("slider", { name: "Position" });
   fireEvent.keyDown(b2, { key: "End" });
   expect(seek).toHaveBeenLastCalledWith(200_000);
   await act(async () => {});
@@ -224,7 +225,7 @@ it("durée inconnue : barre désactivée, aucun seek ; Home et End ; seul le bou
 it("un seek en échec ne déplace pas la position affichée", async () => {
   vi.spyOn(musicIpc, "seek").mockResolvedValue({ Failed: { action_id: 1, error: "x" } });
   setup(track({ playing: false }));
-  const bar = await screen.findByRole("slider");
+  const bar = await screen.findByRole("slider", { name: "Position" });
   fireEvent.keyDown(bar, { key: "End" });
   await screen.findByRole("alert");
   expect(bar.getAttribute("aria-valuenow")).toBe("60000");
@@ -233,7 +234,7 @@ it("un seek en échec ne déplace pas la position affichée", async () => {
 it("couleurs invalides : rejetées (ambiance par défaut), aucune injection CSS", async () => {
   const evil = ["#ff0000", "red; background:url(http://x)", "#00ff00"];
   const { onColors } = setup(track({ colors: evil }));
-  await screen.findByRole("slider");
+  await screen.findByRole("slider", { name: "Position" });
   expect(onColors).toHaveBeenLastCalledWith([]);
   expect(document.querySelector<HTMLElement>(".mu-cover")!.getAttribute("style")).not.toContain("url");
   cleanup();
@@ -246,7 +247,7 @@ it("appareils : jamais sans Spotify connecté ; playlists et appareils ne se rec
   const lists = vi.spyOn(musicIpc, "playlists").mockResolvedValue({ connected: false, favorites: [], all: [] });
   vi.spyOn(musicIpc, "now").mockResolvedValue(track());
   render(<MusicCard />);
-  await screen.findByRole("slider");
+  await screen.findByRole("slider", { name: "Position" });
   expect(devices).not.toHaveBeenCalled();
   cleanup();
   devices.mockClear();
@@ -308,4 +309,47 @@ it("Spotify fermé : la vignette affiche le lancement en cours, les autres atten
   expect((screen.getByRole("button", { name: "Liste p2" }) as HTMLButtonElement).disabled).toBe(true);
   await act(async () => finish());
   expect(tile.getAttribute("aria-busy")).toBe("false");
+});
+
+it("volume Spotify : un envoi en vol, molette ±5 %, muet qui rend le volume d'avant", async () => {
+  let release = () => {};
+  const vol = vi.spyOn(musicIpc, "volume").mockImplementation(() => new Promise((r) => { release = () => r(done); }));
+  vi.spyOn(musicIpc, "now").mockResolvedValue(track());
+  vi.spyOn(musicIpc, "playlists").mockResolvedValue(connected());
+  vi.spyOn(musicIpc, "devices").mockResolvedValue([{ id: "d", name: "PC", kind: "Computer", active: true, volume: 40 }]);
+  render(<MusicCard />);
+  const s = await screen.findByRole("slider", { name: "Volume de Spotify" });
+  await vi.waitFor(() => expect(s).toHaveProperty("value", "40"));
+  fireEvent.change(s, { target: { value: "30" } });
+  fireEvent.change(s, { target: { value: "20" } });
+  fireEvent.change(s, { target: { value: "10" } });
+  expect(vol.mock.calls).toEqual([[30]]);
+  await act(async () => release());
+  expect(vol.mock.calls).toEqual([[30], [10]]);
+  await act(async () => release());
+  fireEvent.wheel(s, { deltaY: -100 });
+  expect(vol).toHaveBeenLastCalledWith(15);
+  await act(async () => release());
+  await userEvent.click(screen.getByRole("button", { name: "Couper le son de Spotify" }));
+  expect(vol).toHaveBeenLastCalledWith(0);
+  await act(async () => release());
+  await userEvent.click(screen.getByRole("button", { name: "Rétablir le son de Spotify" }));
+  expect(vol).toHaveBeenLastCalledWith(15);
+});
+
+it("volume Spotify sans Premium : message clair puis repli sur le volume Windows de Spotify", async () => {
+  vi.spyOn(musicIpc, "volume").mockResolvedValue({ Failed: { action_id: 1, error: "échec : Spotify Premium est nécessaire pour piloter la lecture." } } as ToolOutcome);
+  vi.spyOn(pcIpc, "apps").mockResolvedValue([{ key: "spotify", name: "Spotify", percent: 70, muted: false, active: true, icon: null }]);
+  const setApp = vi.spyOn(pcIpc, "setApp").mockResolvedValue();
+  vi.spyOn(musicIpc, "now").mockResolvedValue(track());
+  vi.spyOn(musicIpc, "playlists").mockResolvedValue(connected());
+  vi.spyOn(musicIpc, "devices").mockResolvedValue([{ id: "d", name: "PC", kind: "Computer", active: true, volume: 40 }]);
+  render(<MusicCard />);
+  const s = await screen.findByRole("slider", { name: "Volume de Spotify" });
+  await vi.waitFor(() => expect(s).toHaveProperty("value", "40"));
+  fireEvent.change(s, { target: { value: "30" } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Premium");
+  await vi.waitFor(() => expect(s.closest("[title]")?.getAttribute("title")).toBe("Volume Windows de Spotify"));
+  fireEvent.change(s, { target: { value: "50" } });
+  expect(setApp).toHaveBeenLastCalledWith("spotify", 50, null);
 });

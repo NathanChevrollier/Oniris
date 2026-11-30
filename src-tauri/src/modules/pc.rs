@@ -1,6 +1,6 @@
 //! Contrôles rapides du PC (son, Bluetooth, alimentation) : appels Windows réels, jamais lancés par les tests (R8).
 use super::audio;
-use oniris_core::general::pc::{AppAudio, PcControl, Power, Volume};
+use oniris_core::general::pc::{self as core_pc, AppAudio, Battery, PcControl, Power, Volume};
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::path::Path;
@@ -18,6 +18,78 @@ fn bluetooth_radio() -> Result<Option<windows::Devices::Radios::Radio>, String> 
     Ok(radios.into_iter().find(|r| r.Kind().is_ok_and(|k| k == RadioKind::Bluetooth)))
 }
 
+/// DEVPKEY_Bluetooth_Battery : pourcentage que Windows lit lui-même (profil mains libres, service Batterie BLE).
+const BT_BATTERY: windows::Win32::Foundation::DEVPROPKEY =
+    windows::Win32::Foundation::DEVPROPKEY { fmtid: windows::core::GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
+
+/// Nœuds présents qui portent une batterie Bluetooth : (identifiant d'instance en majuscules, %).
+fn battery_nodes() -> windows::core::Result<Vec<(String, u8)>> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::*;
+    use windows::Win32::Devices::Properties::DEVPROPTYPE;
+    // SAFETY: liste détruite avant de sortir ; tampons locaux valides pendant chaque appel.
+    unsafe {
+        let set = SetupDiGetClassDevsW(None, windows::core::PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_ALLCLASSES)?;
+        let mut out = vec![];
+        for i in 0.. {
+            let mut d = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            if SetupDiEnumDeviceInfo(set, i, &mut d).is_err() {
+                break;
+            }
+            let (mut ty, mut v, mut id) = (DEVPROPTYPE::default(), [0u8; 1], [0u16; 512]);
+            if SetupDiGetDevicePropertyW(set, &d, &BT_BATTERY, &mut ty, Some(&mut v), None, 0).is_ok()
+                && SetupDiGetDeviceInstanceIdW(set, &d, Some(&mut id), None).is_ok()
+            {
+                let n = id.iter().position(|&c| c == 0).unwrap_or(id.len());
+                out.push((String::from_utf16_lossy(&id[..n]).to_uppercase(), v[0].min(100)));
+            }
+        }
+        let _ = SetupDiDestroyDeviceInfoList(set);
+        Ok(out)
+    }
+}
+
+/// Appareils Bluetooth connectés (classiques et BLE, nom affiché par Windows) dont un nœud porte une batterie.
+/// Le nœud est retrouvé par l'adresse de l'appareil, présente dans son identifiant d'instance.
+fn bluetooth_batteries() -> windows::core::Result<Vec<Battery>> {
+    use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
+    use windows::Devices::Enumeration::DeviceInformation;
+    let nodes = battery_nodes()?;
+    if nodes.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut out: Vec<Battery> = vec![];
+    for sel in [
+        BluetoothDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected)?,
+        BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected)?,
+    ] {
+        for d in DeviceInformation::FindAllAsyncAqsFilter(&sel)?.join()? {
+            let (Ok(id), Ok(name)) = (d.Id(), d.Name()) else { continue };
+            // « BluetoothLE#BluetoothLE<local>-db:ca:67:2f:85:c8 » → « DBCA672F85C8 »
+            let addr: String = id.to_string().rsplit('-').next().unwrap_or_default().replace(':', "").to_uppercase();
+            let name = name.to_string();
+            let hit = (addr.len() == 12).then(|| nodes.iter().find(|(n, _)| n.contains(&addr))).flatten();
+            if let Some((_, percent)) = hit {
+                if !out.iter().any(|b| b.name == name) {
+                    out.push(Battery { gamepad: core_pc::looks_like_gamepad(&name), name, percent: *percent, approx: false });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Manettes Xbox (XInput 1.4) sur batterie ; filaires et absentes ignorées.
+fn xinput_batteries() -> Vec<Battery> {
+    use windows::Win32::UI::Input::XboxController::{XInputGetBatteryInformation, BATTERY_DEVTYPE_GAMEPAD, BATTERY_TYPE_DISCONNECTED, BATTERY_TYPE_WIRED, XINPUT_BATTERY_INFORMATION};
+    (0..4u32).filter_map(|i| {
+        let mut b = XINPUT_BATTERY_INFORMATION::default();
+        // SAFETY: structure locale, valide pendant l'appel.
+        let err = unsafe { XInputGetBatteryInformation(i, BATTERY_DEVTYPE_GAMEPAD, &mut b) };
+        (err == 0 && b.BatteryType != BATTERY_TYPE_WIRED && b.BatteryType != BATTERY_TYPE_DISCONNECTED)
+            .then(|| Battery { name: format!("Manette Xbox {}", i + 1), percent: core_pc::xinput_percent(b.BatteryLevel.0), gamepad: true, approx: true })
+    }).collect()
+}
+
 const BT_DENIED: &str = "Windows refuse l'accès au Bluetooth (Paramètres > Confidentialité > Radios).";
 
 impl PcControl for Win32Pc {
@@ -26,6 +98,10 @@ impl PcControl for Win32Pc {
     fn set_mute(&self, muted: bool) -> Result<(), String> { audio::set_mute(muted) }
     fn apps(&self) -> Result<Vec<AppAudio>, String> { Ok(audio::apps()?.into_iter().map(|(a, _)| a).collect()) }
     fn set_app(&self, key: &str, percent: Option<u8>, muted: Option<bool>) -> Result<(), String> { audio::set_app(key, percent, muted) }
+    fn batteries(&self) -> Result<Vec<Battery>, String> {
+        let bt = bluetooth_batteries().map_err(|e| format!("batteries : {}", e.message()))?;
+        Ok(core_pc::merge_batteries(bt, xinput_batteries()))
+    }
     fn bluetooth(&self) -> Result<Option<bool>, String> {
         use windows::Devices::Radios::RadioState;
         Ok(bluetooth_radio()?.map(|r| r.State().is_ok_and(|s| s == RadioState::On)))
@@ -164,3 +240,47 @@ pub fn pc_power(action: Power) -> Result<(), String> {
     Win32Pc.power(action)
 }
 
+
+static ALERTED: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+
+/// Lit les batteries et signale par la pilule une manette sous 15 % (une fois par charge ; rien en plein écran).
+fn batteries(app: &tauri::AppHandle) -> Result<Vec<Battery>, String> {
+    use tauri::Emitter;
+    let list = Win32Pc.batteries()?;
+    if !crate::fullscreen::active() {
+        for b in core_pc::low_gamepads(ALERTED.lock().get_or_insert_with(Default::default), &list) {
+            let _ = app.emit_to("pill", "oniris://toast", serde_json::json!({ "text": format!("{} : batterie faible ({} %)", b.name, b.percent) }));
+        }
+    }
+    Ok(list)
+}
+
+#[tauri::command(async)]
+pub fn pc_batteries(app: tauri::AppHandle) -> Result<Vec<Battery>, String> {
+    batteries(&app)
+}
+
+/// Panneau fermé : seule la vérification d'alerte tourne, toutes les 5 minutes (requête locale en cache, quelques ms).
+pub fn start(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            let a = app.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || batteries(&a)).await;
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    /// Lecture seule des batteries de cette machine : `cargo test -p oniris --lib -- --ignored batteries_reelles --nocapture`.
+    #[test]
+    #[ignore]
+    fn batteries_reelles() {
+        use oniris_core::general::pc::PcControl;
+        let t = std::time::Instant::now();
+        println!("{:#?} en {:?}", super::Win32Pc.batteries(), t.elapsed());
+        println!("nœuds avec batterie (connectés ou non) : {:?}", super::battery_nodes().map(|v| v.into_iter().map(|(_, p)| p).collect::<Vec<_>>()));
+    }
+}

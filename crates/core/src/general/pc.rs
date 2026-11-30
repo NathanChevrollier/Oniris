@@ -1,6 +1,6 @@
-//! Outils `pc.*` : son, Bluetooth, Gestionnaire des tâches (libres) et alimentation (confirmation).
+//! Outils `pc.*` : son, Bluetooth, batteries, Gestionnaire des tâches (libres) et alimentation (confirmation).
 //! Le vrai contrôle (Core Audio, WinRT, Win32) vit dans src-tauri.
-use crate::tools::helpers::{bad, failed, low, parse, spec};
+use crate::tools::helpers::{bad, failed, low, parse, spec, untrusted};
 use crate::tools::{ConfirmationText, Permission, Risk, Tool, ToolError, ToolResult, ToolSpec};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,42 @@ pub fn pick_app<'a>(apps: &'a [AppAudio], query: &str) -> Result<&'a AppAudio, S
     }
 }
 
+/// Batterie d'un périphérique connecté (lue localement : Bluetooth, manettes Xbox).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Battery {
+    pub name: String,
+    pub percent: u8,
+    /// Manette : alerte sous 15 %.
+    pub gamepad: bool,
+    /// Niveau approché (XInput n'en donne que quatre).
+    pub approx: bool,
+}
+
+/// Manette Bluetooth d'après son nom : Windows n'expose pas de catégorie simple.
+pub fn looks_like_gamepad(name: &str) -> bool {
+    // shortcut: reconnaissance par le nom, passer à la classe Bluetooth (COD) si des manettes y échappent.
+    let n = name.to_lowercase();
+    ["controller", "manette", "gamepad", "dualsense", "dualshock", "joy-con", "8bitdo"].iter().any(|k| n.contains(k))
+}
+
+/// Niveau XInput (vide, faible, moyen, plein) en pourcentage approché.
+pub fn xinput_percent(level: u8) -> u8 { [5, 25, 60, 100][level.min(3) as usize] }
+
+/// Bluetooth puis XInput, manettes d'abord ; une manette Xbox en Bluetooth n'apparaît qu'une fois (son % Bluetooth est plus fin).
+pub fn merge_batteries(mut bt: Vec<Battery>, xinput: Vec<Battery>) -> Vec<Battery> {
+    if !bt.iter().any(|b| b.gamepad && b.name.to_lowercase().contains("xbox")) {
+        bt.extend(xinput);
+    }
+    bt.sort_by_key(|b| (!b.gamepad, b.name.to_lowercase()));
+    bt
+}
+
+/// Manettes à signaler : sous 15 %, une seule fois par charge (réarmé à 30 % ou plus). `alerted` : noms déjà signalés.
+pub fn low_gamepads(alerted: &mut std::collections::HashSet<String>, list: &[Battery]) -> Vec<Battery> {
+    alerted.retain(|n| !list.iter().any(|b| &b.name == n && b.percent >= 30));
+    list.iter().filter(|b| b.gamepad && b.percent < 15 && alerted.insert(b.name.clone())).cloned().collect()
+}
+
 pub trait PcControl: Send + Sync {
     fn volume(&self) -> Result<Volume, String>;
     fn set_volume(&self, percent: u8) -> Result<(), String>;
@@ -62,6 +98,8 @@ pub trait PcControl: Send + Sync {
     /// Applications qui ont une session audio ouverte.
     fn apps(&self) -> Result<Vec<AppAudio>, String> { Err("mélangeur indisponible".into()) }
     fn set_app(&self, _key: &str, _percent: Option<u8>, _muted: Option<bool>) -> Result<(), String> { Err("mélangeur indisponible".into()) }
+    /// Périphériques connectés dont la batterie est lisible.
+    fn batteries(&self) -> Result<Vec<Battery>, String> { Err("batteries indisponibles".into()) }
 }
 
 type Pc = Arc<dyn PcControl>;
@@ -77,6 +115,7 @@ pub struct BluetoothTool(pub Pc);
 pub struct TaskManagerTool(pub Pc);
 pub struct PowerTool(pub Pc);
 pub struct AppVolumeTool(pub Pc);
+pub struct BatteriesTool(pub Pc);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -222,6 +261,20 @@ impl Tool for AppVolumeTool {
     }
 }
 
+#[async_trait]
+impl Tool for BatteriesTool {
+    fn spec(&self) -> ToolSpec {
+        // Noms des périphériques : choisis par leur fabricant ou leur propriétaire, donc contenu non fiable.
+        untrusted(ToolSpec { sensitive_output: true, ..spec("pc.batteries", "Batterie des périphériques connectés (manettes, casques, souris, claviers Bluetooth, manettes Xbox) : nom et pourcentage (`approx` : niveau approché).",
+            json!({"type":"object","properties":{}}), Permission::Free) })
+    }
+    fn describe(&self, _: &Value) -> ConfirmationText { low("Lire la batterie des périphériques") }
+    async fn run(&self, _: &Value) -> Result<ToolResult, ToolError> {
+        let list = blocking(&self.0, |pc| pc.batteries()).await?;
+        Ok(ToolResult { output: json!({ "devices": list }), undo: None })
+    }
+}
+
 pub fn all(pc: &Pc) -> Vec<Arc<dyn Tool>> {
     vec![
         Arc::new(VolumeTool(pc.clone())),
@@ -229,6 +282,7 @@ pub fn all(pc: &Pc) -> Vec<Arc<dyn Tool>> {
         Arc::new(TaskManagerTool(pc.clone())),
         Arc::new(PowerTool(pc.clone())),
         Arc::new(AppVolumeTool(pc.clone())),
+        Arc::new(BatteriesTool(pc.clone())),
     ]
 }
 
@@ -255,6 +309,7 @@ mod tests {
         fn task_manager(&self) -> Result<(), String> { self.log.lock().push("taskmgr".into()); Ok(()) }
         fn power(&self, a: Power) -> Result<(), String> { self.log.lock().push(format!("{a:?}")); Ok(()) }
         fn apps(&self) -> Result<Vec<AppAudio>, String> { Ok(self.apps.lock().clone()) }
+        fn batteries(&self) -> Result<Vec<Battery>, String> { Ok(vec![bat("Manette Xbox 1", 5, true)]) }
         fn set_app(&self, key: &str, p: Option<u8>, m: Option<bool>) -> Result<(), String> {
             let mut l = self.apps.lock();
             let a = l.iter_mut().find(|a| a.key == key).ok_or("inconnue")?;
@@ -262,6 +317,30 @@ mod tests {
             a.muted = m.unwrap_or(a.muted);
             Ok(())
         }
+    }
+
+    fn bat(name: &str, percent: u8, gamepad: bool) -> Battery { Battery { name: name.into(), percent, gamepad, approx: false } }
+
+    #[tokio::test]
+    async fn batteries_lues_et_alerte_une_fois_par_charge() {
+        let (_, b) = setup();
+        let ToolOutcome::Done { output, .. } = b.call(call("pc.batteries", json!({}))).await else { panic!() };
+        assert_eq!(output["devices"][0]["name"], "Manette Xbox 1");
+        assert!(looks_like_gamepad("Xbox Wireless Controller") && looks_like_gamepad("DualSense Wireless Controller") && !looks_like_gamepad("LIFT"));
+        assert_eq!((xinput_percent(0), xinput_percent(3), xinput_percent(9)), (5, 100, 100));
+        let xb = |p| Battery { approx: true, ..bat("Manette Xbox 1", p, true) };
+        let m = merge_batteries(vec![bat("LIFT", 65, false)], vec![xb(60)]);
+        assert_eq!(m.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Manette Xbox 1", "LIFT"]);
+        assert_eq!(merge_batteries(vec![bat("Xbox Wireless Controller", 40, true)], vec![xb(60)]).len(), 1, "pas de doublon Bluetooth/XInput");
+        let mut seen = std::collections::HashSet::new();
+        let mouse = bat("LIFT", 3, false);
+        assert_eq!(low_gamepads(&mut seen, &[xb(5), mouse.clone()]), [xb(5)], "les souris ne déclenchent rien");
+        assert!(low_gamepads(&mut seen, &[xb(5)]).is_empty(), "une seule fois");
+        assert!(low_gamepads(&mut seen, &[]).is_empty() && low_gamepads(&mut seen, &[xb(5)]).is_empty(), "débranchée puis rebranchée sans charge : rien");
+        assert!(low_gamepads(&mut seen, &[xb(25)]).is_empty());
+        assert!(low_gamepads(&mut seen, &[xb(5)]).is_empty(), "25 % ne réarme pas (XInput oscille)");
+        low_gamepads(&mut seen, &[xb(60)]);
+        assert_eq!(low_gamepads(&mut seen, &[xb(5)]).len(), 1, "rechargée puis vide : nouvelle alerte");
     }
 
     fn app(key: &str, name: &str) -> AppAudio { AppAudio { key: key.into(), name: name.into(), percent: 100, muted: false, active: true } }

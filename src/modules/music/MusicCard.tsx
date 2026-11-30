@@ -5,6 +5,7 @@ import { useTopic } from "../../lib/data";
 import { useToolAction } from "../../lib/toolAction";
 import { usePanelStore } from "../../panel/store";
 import { musicIpc, type Device, type NowPlaying, type PlaylistsView } from "./api";
+import { SpotifyVolume } from "./SpotifyVolume";
 import "./music.css";
 
 const UNAVAILABLE = "Musique indisponible, réessaie.";
@@ -116,6 +117,7 @@ export function MusicCard({ onAccounts, onColors }: { onAccounts?: () => void; o
   const menuId = useId();
   const footRef = useRef<HTMLDivElement>(null);
   const [pinErr, setPinErr] = useState<string | null>(null);
+  const [volErr, setVolErr] = useState<string | null>(null);
   // Playlist en cours de lancement : Spotify fermé, l'ouvrir prend quelques secondes.
   const [starting, setStarting] = useState<string | null>(null);
   const playList = async (id: string) => {
@@ -220,6 +222,7 @@ export function MusicCard({ onAccounts, onColors }: { onAccounts?: () => void; o
                 {np.playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
               </button>
               <button type="button" aria-label="Suivant" onClick={() => void run(musicIpc.next())}><SkipForward size={20} fill="currentColor" /></button>
+              {np.source === "spotify" && <SpotifyVolume device={active} connected={connected} open={open} onNote={setVolErr} />}
             </div>
           </>
         ) : (
@@ -231,7 +234,7 @@ export function MusicCard({ onAccounts, onColors }: { onAccounts?: () => void; o
             </div>
           </div>
         )}
-        {(error || pinErr) && <p className="mu-err" role="alert">{error ?? pinErr}</p>}
+        {(error || pinErr || volErr) && <p className="mu-err" role="alert">{error ?? pinErr ?? volErr}</p>}
 
         {view == null ? (
           <p className="mu-note" role="status">Chargement des playlists…</p>

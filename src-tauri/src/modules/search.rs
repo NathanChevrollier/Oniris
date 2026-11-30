@@ -17,6 +17,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 
 const LIMIT: usize = 30;
+/// Rangée « Applis fréquentes » de la barre vide (miroir de `FREQUENT_APPS` dans CommandPalette.tsx).
+const FREQUENT_APPS: usize = 8;
 /// Notes gardées dans le cache de la recherche.
 // shortcut: plafond de 100 000 notes (texte entier en mémoire), upgrade : index inversé si une base dépasse ça.
 const NOTES_CACHED: usize = 100_000;
@@ -135,12 +137,18 @@ fn extras(apps: &Inventory, favorites: &Arc<Vec<Item>>, projects: &Arc<Vec<Item>
 fn run(index: &FileIndex, extra: &[Arc<Vec<Item>>], usage: &UsageMap, q: &str, scope: &[ItemKind], now: i64) -> Vec<Hit> {
     let empty = FileIndex::new();
     let index = if wants(scope, ItemKind::File) || wants(scope, ItemKind::Dir) { index } else { &empty };
-    // Récents d'une portée : on trie tout l'usage puis on filtre, sinon les autres types prendraient les places.
-    let limit = if !scope.is_empty() && q.trim().is_empty() { usage.len().max(LIMIT) } else { LIMIT };
+    // Récents : on trie tout l'usage puis on filtre, sinon les autres types prendraient les places.
+    let limit = if q.trim().is_empty() { usage.len().max(LIMIT) } else { LIMIT };
     let sources: Vec<&[Item]> = extra.iter().map(|s| s.as_slice()).collect();
     let mut hits = search::query_at(index, &sources, usage, q, limit, now);
     hits.retain(|h| wants(scope, h.item.kind));
-    hits.truncate(LIMIT);
+    if q.trim().is_empty() && scope.is_empty() {
+        // Applis fréquentes en tête (leur rangée d'icônes), sans prendre la place des autres récents.
+        let (apps, rest): (Vec<Hit>, Vec<Hit>) = hits.into_iter().partition(|h| h.item.kind == ItemKind::App);
+        hits = apps.into_iter().take(FREQUENT_APPS).chain(rest.into_iter().take(LIMIT)).collect();
+    } else {
+        hits.truncate(LIMIT);
+    }
     for h in hits.iter_mut().filter(|h| h.item.kind == ItemKind::Note) {
         for f in [&mut h.item.title, &mut h.item.subtitle] {
             if let Some((i, _)) = f.char_indices().nth(CLIP) { f.truncate(i); }
@@ -207,6 +215,16 @@ pub async fn search_query(app: AppHandle, q: String, scope: Option<String>, req:
     .map_err(|e| e.to_string())
 }
 
+/// Compte un usage (base et copie mémoire) : récents et fréquents de la barre.
+pub fn record_use(app: &AppHandle, kind: ItemKind, key: &str) {
+    let Some(st) = app.try_state::<AppState>() else { return };
+    let now = now_ms();
+    if let Err(e) = search::record(&st.db.lock(), kind, key, now) {
+        tracing::warn!("recherche : usage non enregistré : {e}");
+    }
+    search::bump(&mut st.usage.write(), kind, key, now);
+}
+
 /// Ouvre un résultat via son outil (journalisé comme une action de l'utilisateur), puis retient l'usage.
 /// Ferme le panneau une fois ouvert ; pas pendant une confirmation, ni pour une note ou une commande « / ».
 #[tauri::command]
@@ -228,13 +246,11 @@ pub async fn search_open(app: AppHandle, kind: String, key: String) -> Result<Op
     if opened == Opened::Pending {
         return Ok(opened);
     }
-    // Usage retenu seulement après une ouverture réussie : pas de récent vers un fichier disparu.
-    let st = app.state::<AppState>();
-    let now = now_ms();
-    if let Err(e) = search::record(&st.db.lock(), kind, &key, now) {
-        tracing::warn!("recherche : usage non enregistré : {e}");
+    // Usage retenu seulement après une ouverture réussie : pas de récent vers un fichier disparu. Applis : compté
+    // par `apps.launch` lui-même (`record_use`), pour IRIS comme pour la barre.
+    if kind != ItemKind::App {
+        record_use(&app, kind, &key);
     }
-    search::bump(&mut st.usage.write(), kind, &key, now);
     if opened == Opened::Done {
         crate::windows::close_panel(&app).map_err(|e| e.to_string())?;
     }
@@ -359,6 +375,24 @@ mod tests {
         assert_eq!(h.len(), 2, "app inconnue de l'inventaire ignorée");
         let h = run(&ix, &extras(&apps, &Arc::default(), &Arc::default(), &Arc::new(note_items(&db)), &[ItemKind::App]), &usage, "", &[ItemKind::App], 2);
         assert_eq!(h.iter().map(|h| h.item.title.as_str()).collect::<Vec<_>>(), ["Firefox"]);
+    }
+
+    #[test]
+    fn requete_vide_applis_frequentes_en_tete_sans_evincer_les_recents() {
+        let db = db();
+        let apps = Inventory::default();
+        apps.set((0..10).map(|n| item(ItemKind::App, &format!("{n}.lnk"), &format!("App {n}"))).collect(), 1);
+        let mut usage = UsageMap::new();
+        for n in 0..40 {
+            search::bump(&mut usage, ItemKind::File, &format!(r"C:\u\f{n}.txt"), 5); // plus récents que les applis
+        }
+        for n in 0..10 {
+            search::bump(&mut usage, ItemKind::App, &format!("{n}.lnk"), 1);
+        }
+        let h = run(&FileIndex::new(), &extras(&apps, &Arc::default(), &Arc::default(), &Arc::new(note_items(&db)), &[]), &usage, "", &[], 6);
+        assert_eq!(h.len(), FREQUENT_APPS + LIMIT);
+        assert!(h[..FREQUENT_APPS].iter().all(|h| h.item.kind == ItemKind::App));
+        assert!(h[FREQUENT_APPS..].iter().all(|h| h.item.kind == ItemKind::File));
     }
 
     #[test]

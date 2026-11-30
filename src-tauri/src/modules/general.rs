@@ -3,7 +3,8 @@ use async_trait::async_trait;
 use base64::Engine;
 use oniris_core::general::recycle::{restore_from, Recycler};
 use oniris_core::general::shell::{ShellExec, ShellOutput, MAX_OUTPUT};
-use oniris_core::general::windows::{choose_window, pick_monitor, target_rect, Before, Layout, Monitor, Placement, Rect, WindowControl, POLL_MS, WAIT_MS};
+use oniris_core::apps::APPS_FOLDER;
+use oniris_core::general::windows::{choose_window, find_app_windows, pick_monitor, target_rect, AppHints, Before, Found, Layout, Monitor, Placement, Rect, WinInfo, WindowControl, POLL_MS, WAIT_MS};
 use windows::Win32::Foundation::HWND;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -141,68 +142,219 @@ fn user_sid() -> Result<String, String> {
     }
 }
 
-/// Fenêtres des applications de l'inventaire : celles des processus dont l'image est la cible du raccourci.
-// shortcut: un raccourci vers un lanceur (Update.exe…) ne retrouve pas le processus réel ; à affiner si besoin.
+/// Fenêtres des applications de l'inventaire, reconnues par `find_app_windows` (AUMID, exécutable, produit, titre).
 pub struct Win32Windows;
 
-/// Programme visé par un raccourci `.lnk` (lu sans résolution : sa cible n'est jamais touchée).
-fn lnk_target(lnk: &str) -> Result<PathBuf, String> {
+/// Ce que dit un raccourci `.lnk` (lu sans résolution : sa cible n'est jamais touchée).
+#[derive(Debug, Default)]
+struct Lnk {
+    target: PathBuf,
+    args: String,
+    aumid: String,
+}
+
+/// `System.AppUserModel.ID`.
+const PKEY_AUMID: windows::Win32::Foundation::PROPERTYKEY = windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 5 };
+
+fn wide_str(b: &[u16]) -> String {
+    String::from_utf16_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())])
+}
+
+/// AppUserModelID d'un magasin de propriétés (raccourci ou fenêtre).
+fn store_aumid(store: &windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore) -> Option<String> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
+    // SAFETY: variant lu puis effacé ; chaîne allouée par COM, libérée ici.
+    unsafe {
+        let mut v = store.GetValue(&PKEY_AUMID).ok()?;
+        let s = PropVariantToStringAlloc(&v);
+        let _ = PropVariantClear(&mut v);
+        let s = s.ok()?;
+        let out = s.to_string().ok();
+        CoTaskMemFree(Some(s.0 as _));
+        out.filter(|s| !s.is_empty())
+    }
+}
+
+fn read_lnk(lnk: &str) -> Result<Lnk, String> {
     use windows::core::{Interface, HSTRING};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, STGM_READ};
+    use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
-    // SAFETY: COM initialisé (et rendu) sur ce fil ; `buf` vit pendant `GetPath`.
-    let buf = unsafe {
+    // SAFETY: COM initialisé (et rendu) sur ce fil ; `buf` vit pendant les lectures.
+    unsafe {
         let init = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let r = (|| -> windows::core::Result<Vec<u16>> {
+        let r = (|| -> windows::core::Result<Lnk> {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             link.cast::<IPersistFile>()?.Load(&HSTRING::from(lnk), STGM_READ)?;
             let mut buf = vec![0u16; 4096];
-            link.GetPath(&mut buf, std::ptr::null_mut(), 0)?;
-            Ok(buf)
+            let target = link.GetPath(&mut buf, std::ptr::null_mut(), 0).map(|_| PathBuf::from(wide_str(&buf))).unwrap_or_default();
+            buf.fill(0);
+            let args = link.GetArguments(&mut buf).map(|_| wide_str(&buf)).unwrap_or_default();
+            let aumid = link.cast::<IPropertyStore>().ok().and_then(|s| store_aumid(&s)).unwrap_or_default();
+            Ok(Lnk { target, args, aumid })
         })();
         if init {
             CoUninitialize();
         }
-        r.map_err(|e| format!("raccourci illisible : {e}"))?
-    };
-    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    if n == 0 {
-        return Err("raccourci sans programme cible".into());
+        r.map_err(|e| format!("raccourci illisible : {e}"))
     }
-    Ok(PathBuf::from(String::from_utf16_lossy(&buf[..n])))
 }
 
-/// Image (chemin complet) du processus `pid`.
-fn image(pid: u32) -> Option<String> {
+/// Indices d'identification de l'application : AppID de sa clé, ou cible, arguments et AUMID de son raccourci.
+fn hints(app_key: &str, title: &str) -> AppHints {
+    let mut h = AppHints::from_key(app_key, title);
+    if app_key.to_lowercase().ends_with(".lnk") {
+        if let Ok(l) = read_lnk(app_key) {
+            h.target = l.target.to_string_lossy().into_owned();
+            h.args = l.args;
+            if h.aumid.is_empty() {
+                h.aumid = l.aumid;
+            }
+        }
+    }
+    h
+}
+
+/// Image (chemin complet) et AUMID (applis empaquetées) du processus `pid`.
+fn process_info(pid: u32) -> (String, String) {
     use windows::core::PWSTR;
-    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS};
+    use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
     use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
-    // SAFETY: poignée fermée ici ; `buf` vit pendant l'appel et `n` en borne la lecture.
+    // SAFETY: poignée fermée ici ; tampons locaux bornés par leur longueur.
     unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return Default::default() };
         let mut buf = [0u16; 1024];
         let mut n = buf.len() as u32;
-        let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n);
+        let exe = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n).map(|_| String::from_utf16_lossy(&buf[..n as usize])).unwrap_or_default();
+        let mut id = [0u16; 512];
+        let mut n = id.len() as u32;
+        let aumid = if GetApplicationUserModelId(h, &mut n, Some(PWSTR(id.as_mut_ptr()))) == ERROR_SUCCESS { wide_str(&id) } else { String::new() };
         let _ = CloseHandle(h);
-        r.ok()?;
-        Some(String::from_utf16_lossy(&buf[..n as usize]))
+        (exe, aumid)
     }
 }
 
-/// Fenêtres principales de l'application : par l'exécutable de son raccourci `.lnk`, sinon (jeu `.url`, appli du
-/// Store) par son nom dans le titre de la fenêtre.
-fn app_windows(app_key: &str, title: &str) -> Result<Vec<windows::Win32::Foundation::HWND>, String> {
-    if let Ok(exe) = lnk_target(app_key) {
-        return Ok(windows_of(&exe));
+/// Nom de produit de l'exécutable (sinon sa description), d'après ses informations de version.
+fn product_name(exe: &str) -> String {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    if exe.is_empty() {
+        return String::new();
     }
-    let want = title.trim().to_lowercase();
-    if want.is_empty() {
-        return Err("application sans nom".into());
+    let path = HSTRING::from(exe);
+    // SAFETY: `data` dimensionné par Windows ; les pointeurs rendus par VerQueryValueW pointent dans `data`, bornés par `n`.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&path, None);
+        if size == 0 {
+            return String::new();
+        }
+        let mut data = vec![0u8; size as usize];
+        if GetFileVersionInfoW(&path, None, size, data.as_mut_ptr().cast()).is_err() {
+            return String::new();
+        }
+        let query = |sub: &str| -> Option<(*mut core::ffi::c_void, u32)> {
+            let (mut p, mut n) = (std::ptr::null_mut(), 0u32);
+            VerQueryValueW(data.as_ptr().cast(), &HSTRING::from(sub), &mut p, &mut n).as_bool().then_some((p, n)).filter(|(p, n)| !p.is_null() && *n > 0)
+        };
+        let Some((p, n)) = query(r"\VarFileInfo\Translation") else { return String::new() };
+        let langs = std::slice::from_raw_parts(p as *const u16, (n as usize / 2).min(2));
+        let [lang, cp] = langs else { return String::new() };
+        for field in ["ProductName", "FileDescription"] {
+            if let Some((p, n)) = query(&format!(r"\StringFileInfo\{lang:04x}{cp:04x}\{field}")) {
+                let s = wide_str(std::slice::from_raw_parts(p as *const u16, n as usize));
+                if !s.trim().is_empty() {
+                    return s.trim().to_string();
+                }
+            }
+        }
+        String::new()
     }
-    Ok(main_windows(|h, _| window_text(h).to_lowercase().contains(&want)))
 }
 
-fn window_text(h: windows::Win32::Foundation::HWND) -> String {
+/// AppUserModelID déclaré par la fenêtre elle-même (Store, beaucoup d'applis Electron).
+fn window_aumid(h: HWND) -> Option<String> {
+    use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+    // SAFETY: simple lecture des propriétés d'une fenêtre existante.
+    let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(h) }.ok()?;
+    store_aumid(&store)
+}
+
+/// Fenêtres de premier niveau sans propriétaire des autres processus, hors fenêtres d'outil et du bureau (barre
+/// des tâches…), dans l'ordre de Z. Produit et AUMID de fenêtre : seulement pour les fenêtres visibles.
+fn snapshot() -> Vec<WinInfo> {
+    use std::collections::HashMap;
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW};
+    const SHELL: [&str; 4] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"];
+    unsafe extern "system" fn push(h: HWND, l: LPARAM) -> BOOL {
+        // SAFETY: `l` pointe le Vec ci-dessous, vivant pendant `EnumWindows`.
+        unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+        true.into()
+    }
+    let mut all: Vec<HWND> = vec![];
+    // SAFETY: rappel synchrone ; `all` survit à l'appel. COM : pour les magasins de propriétés des fenêtres.
+    let init = unsafe {
+        let _ = EnumWindows(Some(push), LPARAM(&mut all as *mut _ as isize));
+        CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
+    };
+    let me = std::process::id();
+    let mut procs: HashMap<u32, (String, String, Option<String>)> = HashMap::new();
+    let mut out = vec![];
+    for h in all {
+        let mut pid = 0;
+        // SAFETY: simples lectures sur une fenêtre (disparue : 0 ou erreur, la fenêtre est alors ignorée).
+        let (owned, tool, visible) = unsafe {
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            (GetWindow(h, GW_OWNER).is_ok(), GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0, IsWindowVisible(h).as_bool())
+        };
+        if pid == 0 || pid == me || owned || tool {
+            continue;
+        }
+        let mut class = [0u16; 64];
+        // SAFETY: tampon local de taille connue.
+        let n = unsafe { GetClassNameW(h, &mut class) }.max(0) as usize;
+        if SHELL.contains(&String::from_utf16_lossy(&class[..n]).as_str()) {
+            continue;
+        }
+        let (mut cloaked, mut r) = (0u32, RECT::default());
+        // SAFETY: sorties locales de taille connue.
+        unsafe {
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4);
+            let _ = GetWindowRect(h, &mut r);
+        }
+        let p = procs.entry(pid).or_insert_with(|| {
+            let (exe, aumid) = process_info(pid);
+            (exe, aumid, None)
+        });
+        if visible && p.2.is_none() {
+            p.2 = Some(product_name(&p.0));
+        }
+        let aumid = visible.then(|| window_aumid(h)).flatten().unwrap_or_else(|| p.1.clone());
+        out.push(WinInfo {
+            id: h.0 as isize,
+            pid,
+            exe: p.0.clone(),
+            product: p.2.clone().unwrap_or_default(),
+            aumid,
+            title: window_text(h),
+            visible,
+            cloaked: cloaked != 0,
+            area: i64::from((r.right - r.left).max(0)) * i64::from((r.bottom - r.top).max(0)),
+        });
+    }
+    if init {
+        // SAFETY: rend l'initialisation faite plus haut sur ce fil.
+        unsafe { CoUninitialize() };
+    }
+    out
+}
+
+fn window_text(h: HWND) -> String {
     use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
     let mut buf = [0u16; 512];
     // SAFETY: tampon local de taille connue ; fenêtre disparue : 0 caractère.
@@ -210,33 +362,33 @@ fn window_text(h: windows::Win32::Foundation::HWND) -> String {
     String::from_utf16_lossy(&buf[..n.min(buf.len())])
 }
 
-fn windows_of(exe: &Path) -> Vec<windows::Win32::Foundation::HWND> {
-    let want = exe.to_string_lossy().to_lowercase();
-    main_windows(|_, pid| image(pid).is_some_and(|p| p.to_lowercase() == want))
+/// Fenêtres affichées de l'application (la meilleure d'abord) ; vide si fermée ou dans la zone de notification.
+fn shown_windows(app: &AppHints) -> Vec<isize> {
+    match find_app_windows(&snapshot(), app) {
+        Found::Windows(v) => v,
+        _ => vec![],
+    }
 }
 
-/// Fenêtres visibles, sans propriétaire, d'un autre processus qu'Oniris, retenues par `keep(fenêtre, pid)`.
-fn main_windows(keep: impl Fn(windows::Win32::Foundation::HWND, u32) -> bool) -> Vec<windows::Win32::Foundation::HWND> {
-    use windows::core::BOOL;
-    use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindow, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER};
-    unsafe extern "system" fn push(h: HWND, l: LPARAM) -> BOOL {
-        // SAFETY: `l` pointe le Vec ci-dessous, vivant pendant `EnumWindows`.
-        unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
-        true.into()
+/// Relance l'application comme `apps.launch` (clé venue de l'inventaire) : ramène en général sa fenêtre cachée.
+fn relaunch(app_key: &str) {
+    if app_key.starts_with(APPS_FOLDER) {
+        let _ = crate::launch::spawn_detached("explorer.exe", &[app_key.to_string()], None);
+    } else {
+        crate::launch::open_path(Path::new(app_key));
     }
-    let mut all: Vec<HWND> = vec![];
-    // SAFETY: rappel synchrone ; `all` survit à l'appel.
-    let _ = unsafe { EnumWindows(Some(push), LPARAM(&mut all as *mut _ as isize)) };
-    let me = std::process::id();
-    all.into_iter()
-        .filter(|&h| {
-            let mut pid = 0;
-            // SAFETY: simples lectures sur une fenêtre (une fenêtre disparue rend 0 ou une erreur).
-            let main = unsafe { IsWindowVisible(h).as_bool() && GetWindow(h, GW_OWNER).is_err() && GetWindowThreadProcessId(h, Some(&mut pid)) != 0 };
-            main && pid != me && keep(h, pid)
-        })
-        .collect()
+}
+
+/// Fenêtre principale ouverte ; réduite dans la zone de notification : relance puis attend sa fenêtre.
+fn main_window(app_key: &str, app: &AppHints) -> Result<HWND, String> {
+    match find_app_windows(&snapshot(), app) {
+        Found::Windows(v) => Ok(hwnd(v[0])),
+        Found::Closed => Err("aucune fenêtre ouverte pour cette application".into()),
+        Found::InTray => {
+            relaunch(app_key);
+            wait_window(app, &Before::default()).map_err(|_| format!("{} est réduit dans la zone de notification et n'a pas rouvert sa fenêtre", app.title))
+        }
+    }
 }
 
 fn hwnd(id: isize) -> HWND {
@@ -276,10 +428,10 @@ fn monitors() -> Vec<Monitor> {
 }
 
 /// Nouvelle fenêtre de l'application (ou, instance unique, sa fenêtre existante), sondée jusqu'à `WAIT_MS`.
-fn wait_window(app_key: &str, title: &str, before: &Before) -> Result<HWND, String> {
+fn wait_window(app: &AppHints, before: &Before) -> Result<HWND, String> {
     let start = std::time::Instant::now();
     loop {
-        let now: Vec<isize> = app_windows(app_key, title)?.into_iter().map(|h| h.0 as isize).collect();
+        let now = shown_windows(app);
         let waited = start.elapsed().as_millis() as u64;
         if let Some(h) = choose_window(&before.windows, &now, waited) {
             return Ok(hwnd(h));
@@ -349,7 +501,7 @@ fn give_foreground(target: HWND) -> bool {
 
 impl WindowControl for Win32Windows {
     fn before(&self, app_key: &str, title: &str) -> Before {
-        Before { windows: app_windows(app_key, title).unwrap_or_default().into_iter().map(|h| h.0 as isize).collect(), foreground: foreground_other() }
+        Before { windows: shown_windows(&hints(app_key, title)), foreground: foreground_other() }
     }
     fn place(&self, app_key: &str, title: &str, placement: Option<Placement>, before: Option<&Before>, keep_focus: bool) -> Result<bool, String> {
         use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
@@ -357,9 +509,10 @@ impl WindowControl for Win32Windows {
             Some(b) => b.foreground,
             None => foreground_other(),
         };
+        let app = hints(app_key, title);
         let h = match before {
-            Some(b) => wait_window(app_key, title, b)?,
-            None => *app_windows(app_key, title)?.first().ok_or("aucune fenêtre ouverte pour cette application")?,
+            Some(b) => wait_window(&app, b)?,
+            None => main_window(app_key, &app)?,
         };
         if let Some(p) = placement {
             move_window(h, p, keep_focus)?;
@@ -380,29 +533,30 @@ impl WindowControl for Win32Windows {
     }
 
     fn focus(&self, app_key: &str, title: &str) -> Result<(), String> {
-        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
-        let h = *app_windows(app_key, title)?.first().ok_or("aucune fenêtre ouverte pour cette application")?;
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_RESTORE};
+        let h = main_window(app_key, &hints(app_key, title))?;
         // SAFETY: appels sur une fenêtre existante (au pire déjà fermée : échec sans effet).
         unsafe {
             if IsIconic(h).as_bool() {
                 let _ = ShowWindow(h, SW_RESTORE);
             }
-            if !SetForegroundWindow(h).as_bool() {
-                return Err("Windows a refusé le premier plan".into());
-            }
+        }
+        if !give_foreground(h) {
+            return Err("Windows a refusé le premier plan".into());
         }
         Ok(())
     }
     fn close(&self, app_key: &str, title: &str) -> Result<(), String> {
         use windows::Win32::Foundation::{LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
-        let ws = app_windows(app_key, title)?;
-        if ws.is_empty() {
-            return Err("aucune fenêtre ouverte pour cette application".into());
-        }
+        let ws = match find_app_windows(&snapshot(), &hints(app_key, title)) {
+            Found::Windows(v) => v,
+            Found::InTray => return Err(format!("{title} est réduit dans la zone de notification : aucune fenêtre à fermer")),
+            Found::Closed => return Err("aucune fenêtre ouverte pour cette application".into()),
+        };
         for h in ws {
             // SAFETY: simple message posté ; jamais TerminateProcess.
-            unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) }.map_err(|e| e.to_string())?;
+            unsafe { PostMessageW(Some(hwnd(h)), WM_CLOSE, WPARAM(0), LPARAM(0)) }.map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -448,7 +602,7 @@ mod tests {
     }
 
     /// Écrit un raccourci dans un dossier temporaire (rien d'autre n'est touché).
-    fn make_lnk(dir: &Path, target: &str) -> String {
+    fn make_lnk(dir: &Path, target: &str, args: &str) -> String {
         use windows::core::{Interface, HSTRING};
         use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
         use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
@@ -457,6 +611,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
             link.SetPath(&HSTRING::from(target)).unwrap();
+            link.SetArguments(&HSTRING::from(args)).unwrap();
             link.cast::<IPersistFile>().unwrap().Save(&HSTRING::from(p.as_str()), true).unwrap();
         }
         p
@@ -466,8 +621,10 @@ mod tests {
     fn lit_la_cible_d_un_raccourci_sans_trouver_de_fenetre() {
         let t = tempfile::tempdir().unwrap();
         let exe = t.path().join("absent_zz.exe");
-        let lnk = make_lnk(t.path(), &exe.to_string_lossy());
-        assert_eq!(lnk_target(&lnk).unwrap().to_string_lossy().to_lowercase(), exe.to_string_lossy().to_lowercase());
+        let lnk = make_lnk(t.path(), &exe.to_string_lossy(), "--processStart Absent_zz.exe");
+        let l = read_lnk(&lnk).unwrap();
+        assert_eq!(l.target.to_string_lossy().to_lowercase(), exe.to_string_lossy().to_lowercase());
+        assert_eq!((l.args.as_str(), l.aumid.as_str()), ("--processStart Absent_zz.exe", ""));
         // Aucun processus n'a cette image : ni premier plan ni fermeture n'ont lieu.
         assert!(Win32Windows.focus(&lnk, "absent_zz").is_err());
         assert!(Win32Windows.close(&lnk, "absent_zz").is_err());
@@ -492,6 +649,26 @@ mod tests {
         assert!(!p.exists());
         ShellRecycler.restore(&p, after).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "x");
+    }
+
+    /// Lecture seule : fenêtres reconnues pour les applis de l'inventaire réel (rien n'est déplacé ni relancé).
+    #[test]
+    #[ignore]
+    fn vraies_fenetres_reconnues() {
+        let inv = oniris_core::apps::Inventory::default();
+        inv.set(oniris_core::apps::merge_start_apps(oniris_core::apps::scan(&crate::modules::apps::shortcut_dirs()), &crate::modules::apps::start_apps_json()), 0);
+        let t0 = std::time::Instant::now();
+        let wins = snapshot();
+        println!("RELEVE {} fenêtres en {:?}", wins.len(), t0.elapsed());
+        for q in ["Discord", "Discord Canary", "Spotify", "Visual Studio Code", "Microsoft Edge", "Microsoft Teams", "Rocket League", "Explorateur de fichiers", "Paramètres", "Steam"] {
+            let Some((key, title)) = inv.resolve(q) else { println!("FENETRES {q:>24} : absent de l'inventaire"); continue };
+            let app = hints(&key, &title);
+            let found = match find_app_windows(&wins, &app) {
+                Found::Windows(v) => v.iter().filter_map(|id| wins.iter().find(|w| w.id == *id)).map(|w| format!("« {} » ({})", w.title, w.exe.rsplit('\\').next().unwrap_or_default())).collect::<Vec<_>>().join(", "),
+                other => format!("{other:?}"),
+            };
+            println!("FENETRES {q:>24} [aumid={:?} args={:?}] -> {found}", app.aumid, app.args);
+        }
     }
 
     /// Vraies fenêtres (R8 : hors des tests courants). `ONIRIS_TEST_LNK` : raccourci d'une application ouverte.

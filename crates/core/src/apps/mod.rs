@@ -97,12 +97,16 @@ pub fn merge_start_apps(mut items: Vec<Item>, json: &str) -> Vec<Item> {
     items
 }
 
+pub type OnLaunch = Box<dyn Fn(&str) + Send + Sync>;
+
 /// Inventaire partagé et date du dernier balayage (0 = jamais).
 #[derive(Default)]
 pub struct Inventory {
     /// Partagé par `Arc` : la recherche le reprend à chaque frappe sans copier les items.
     pub items: RwLock<Arc<Vec<Item>>>,
     scanned_ms: AtomicI64,
+    /// Appelé avec la clé après chaque lancement par `apps.launch` (IRIS comme la barre) : compte l'usage.
+    pub on_launch: std::sync::OnceLock<OnLaunch>,
 }
 
 impl Inventory {
@@ -118,7 +122,8 @@ impl Inventory {
     }
 
     /// Clé de l'application désignée par `q` : sa clé exacte, son nom (casse et ponctuation ignorées), sinon le
-    /// nom le plus court qui le contient (« rocket » -> « Rocket League »). IRIS ne connaît que les noms.
+    /// même nom à l'oreille, le nom le plus court qui le contient (« rocket » -> « Rocket League »), un sigle, puis
+    /// un nom proche sans ambiguïté (transcription de la voix). IRIS ne connaît que les noms.
     pub fn resolve(&self, q: &str) -> Option<(String, String)> {
         let items = self.items.read();
         if let Some(i) = items.iter().find(|i| i.key == q) {
@@ -130,9 +135,96 @@ impl Inventory {
             return None;
         }
         let pick = |i: &Item| (i.key.clone(), i.title.clone());
-        items.iter().find(|i| norm(&i.title) == q).map(pick)
-            .or_else(|| items.iter().filter(|i| norm(&i.title).contains(&q)).min_by_key(|i| i.title.len()).map(pick))
+        // Même nom à l'oreille (« ONIX » → Onyx) avant le nom qui contient la requête (« SONIX »).
+        let ph = phonetic(&q);
+        let heard: Vec<&Item> = items.iter().filter(|i| phonetic(&i.title) == ph).collect();
+        if let Some(found) = items.iter().find(|i| norm(&i.title) == q).map(pick)
+            .or_else(|| if let [one] = heard[..] { Some(pick(one)) } else { None })
+            .or_else(|| items.iter().filter(|i| norm(&i.title).contains(&q)).min_by_key(|i| i.title.len()).map(pick)) {
+            return Some(found);
+        }
+        // Sigles (« VS Code », « vscode » → Visual Studio Code), puis nom mal transcrit par la voix : seulement sans ambiguïté.
+        let letters: String = q.chars().filter(|c| c.is_alphanumeric()).collect();
+        let acro: Vec<&Item> = items.iter().filter(|i| acronym(&letters, &norm(&i.title).split(' ').collect::<Vec<_>>())).collect();
+        if let [one] = acro[..] {
+            return Some(pick(one));
+        }
+        if ph.len() < 3 {
+            return None;
+        }
+        let max = if ph.len() <= 5 { 1 } else { 2 };
+        let mut scored: Vec<((usize, bool), &Item)> = items.iter().map(|i| (fuzzy(&ph, &i.title), i)).filter(|(s, _)| s.0 <= max).collect();
+        scored.sort_by_key(|(s, _)| *s);
+        match scored[..] {
+            [(_, one)] => Some(pick(one)),
+            [(a, one), (b, _), ..] if a < b => Some(pick(one)),
+            _ => None,
+        }
     }
+
+    /// Message pour IRIS quand `resolve` échoue : les trois noms les plus proches, pour demander confirmation.
+    pub fn not_found(&self, q: &str) -> String {
+        let ph = phonetic(q);
+        let items = self.items.read();
+        let mut near: Vec<((usize, bool), &str)> = items.iter().map(|i| (fuzzy(&ph, &i.title), i.title.as_str())).collect();
+        near.sort_by_key(|(s, t)| (*s, t.len()));
+        let names: Vec<&str> = near.iter().take(3).map(|(_, t)| *t).collect();
+        if names.is_empty() {
+            return format!("Je ne trouve pas « {q} » parmi les applications de ce PC.");
+        }
+        format!("Je ne trouve pas « {q} » parmi les applications de ce PC. Tu voulais dire : {} ?", names.join(", "))
+    }
+}
+
+/// `q` (lettres collées) = suite, dans l'ordre, de mots entiers ou d'initiales de tous les mots du titre (au moins deux).
+fn acronym(q: &str, words: &[&str]) -> bool {
+    fn go(q: &str, w: &[&str]) -> bool {
+        let Some((first, rest)) = w.split_first() else { return q.is_empty() };
+        (q.starts_with(first) && go(&q[first.len()..], rest)) || first.chars().next().is_some_and(|c| q.starts_with(c) && go(&q[c.len_utf8()..], rest))
+    }
+    words.len() >= 2 && q.len() >= 2 && go(q, words)
+}
+
+/// Graphie simplifiée pour comparer des noms entendus : accents, y/i, ph/f, qu/c/k, x/ks, lettres doublées.
+fn phonetic(s: &str) -> String {
+    let base: String = s.to_lowercase().chars().filter_map(|c| match c {
+        'à' | 'â' | 'ä' => Some('a'),
+        'é' | 'è' | 'ê' | 'ë' => Some('e'),
+        'î' | 'ï' | 'y' => Some('i'),
+        'ô' | 'ö' => Some('o'),
+        'ù' | 'û' | 'ü' => Some('u'),
+        'ç' => Some('s'),
+        c if c.is_alphanumeric() => Some(c),
+        _ => None,
+    }).collect();
+    let base = base.replace("ph", "f").replace("qu", "k").replace("ck", "k").replace('c', "k").replace('x', "ks");
+    let mut out = String::new();
+    for c in base.chars() {
+        if !out.ends_with(c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur.push((prev[j] + usize::from(ca != *cb)).min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// Distance de `ph` (déjà phonétique) au titre entier, sinon à l'un de ses mots (le titre entier l'emporte à égalité).
+fn fuzzy(ph: &str, title: &str) -> (usize, bool) {
+    let whole = levenshtein(ph, &phonetic(title));
+    let word = title.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| levenshtein(ph, &phonetic(w))).min().unwrap_or(usize::MAX);
+    if whole <= word { (whole, false) } else { (word, true) }
 }
 
 #[cfg(test)]
@@ -216,6 +308,30 @@ mod tests {
         assert_eq!(key("discord").as_deref(), Some("k3"));
         assert_eq!(key("tracker").as_deref(), Some("k2"));
         assert!(key("steam").is_none() && key(" ").is_none());
+    }
+
+    #[test]
+    fn resolution_par_sigle_et_a_l_oreille() {
+        let inv = Inventory::default();
+        let it = |t: &str| Item { kind: ItemKind::App, key: format!("k:{t}"), title: t.into(), subtitle: String::new() };
+        inv.set(["Visual Studio Code", "Onyx", "SONIX", "Discord", "Discord Canary", "Word", "WordPad", "Paint", "Point", "Spotify"].map(it).to_vec(), 1);
+        let title = |q: &str| inv.resolve(q).map(|(_, t)| t);
+        assert_eq!(title("VS Code").as_deref(), Some("Visual Studio Code"));
+        assert_eq!(title("vscode").as_deref(), Some("Visual Studio Code"));
+        assert_eq!(title("ONIX").as_deref(), Some("Onyx"), "Whisper transcrit « ONIX » ; pas SONIX qui le contient");
+        assert_eq!(title("sonix").as_deref(), Some("SONIX"));
+        assert_eq!(title("discorde").as_deref(), Some("Discord"), "jamais Discord Canary");
+        assert_eq!(title("discord canari").as_deref(), Some("Discord Canary"));
+        assert_eq!(title("word").as_deref(), Some("Word"));
+        assert_eq!(title("wort").as_deref(), Some("Word"));
+        assert_eq!(title("wordpad").as_deref(), Some("WordPad"));
+        assert_eq!(title("spotifaille"), None, "trop loin");
+        assert_eq!(title("pint"), None, "Paint ou Point : ambigu, on ne devine pas");
+        let msg = inv.not_found("Onixe Studio");
+        assert!(msg.starts_with("Je ne trouve pas « Onixe Studio »") && msg.contains("Tu voulais dire : "), "{msg}");
+        assert_eq!(Inventory::default().not_found("x"), "Je ne trouve pas « x » parmi les applications de ce PC.");
+        let near = inv.not_found("Pint");
+        assert!(near.contains("Paint") && near.contains("Point"), "{near}");
     }
 
     #[test]

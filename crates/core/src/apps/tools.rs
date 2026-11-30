@@ -106,7 +106,7 @@ impl Tool for AppsLaunch {
     async fn run(&self, a: &Value) -> Result<ToolResult, ToolError> {
         let LaunchArgs { key, keep_focus } = parse(a)?;
         let place = placement(a)?;
-        let Some((key, title)) = self.inventory.resolve(&key) else { return Err(bad("application introuvable sur ce PC")) };
+        let Some((key, title)) = self.inventory.resolve(&key) else { return Err(bad(self.inventory.not_found(&key))) };
         let wants = place.is_some() || keep_focus;
         let before = if wants {
             let (k, t) = (key.clone(), title.clone());
@@ -119,6 +119,9 @@ impl Tool for AppsLaunch {
             self.opener.spawn_detached("explorer.exe", std::slice::from_ref(&key), None).map_err(|e| ToolError::Failed(format!("lancement impossible : {e}")))?;
         } else {
             self.opener.open_path(std::path::Path::new(&key)); // le .lnk lance sa cible
+        }
+        if let Some(f) = self.inventory.on_launch.get() {
+            f(&key);
         }
         let Some(before) = before else { return Ok(ToolResult { output: json!({"launched": title}), undo: None }) };
         let t = title.clone();
@@ -244,9 +247,13 @@ mod tests {
 
         assert!(matches!(call(&broker, "files.open", json!({"path": inside})).await, ToolOutcome::Done { .. }));
         assert!(!matches!(call(&broker, "files.open", json!({"path": outside})).await, ToolOutcome::Done { .. }));
+        let launched = Arc::new(Mutex::new(Vec::<String>::new()));
+        let l = launched.clone();
+        let _ = inv.on_launch.set(Box::new(move |k| l.lock().push(k.into())));
         assert!(matches!(call(&broker, "apps.launch", json!({"key": "C:\\x\\App.lnk"})).await, ToolOutcome::Done { .. }));
         assert!(!matches!(call(&broker, "apps.launch", json!({"key": "C:\\Windows\\notepad.exe"})).await, ToolOutcome::Done { .. }));
         assert_eq!(fake.0.lock().len(), 2, "seuls les deux appels valides ouvrent");
+        assert_eq!(*launched.lock(), [r"C:\x\App.lnk"], "seul le lancement réussi compte dans l'usage");
     }
 
     #[tokio::test]

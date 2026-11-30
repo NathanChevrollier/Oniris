@@ -81,6 +81,103 @@ pub fn choose_window(before: &[isize], now: &[isize], waited_ms: u64) -> Option<
     fresh.or_else(|| now.iter().find(|h| waited_ms >= REUSE_AFTER_MS && before.contains(h))).copied()
 }
 
+/// Fenêtre de premier niveau sans propriétaire, telle que relevée (ordre de Z conservé : la plus récente d'abord).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WinInfo {
+    pub id: isize,
+    pub pid: u32,
+    /// Chemin complet de l'image du processus (vide si illisible).
+    pub exe: String,
+    /// Nom de produit (ou description) de l'exécutable.
+    pub product: String,
+    /// AppUserModelID de la fenêtre, sinon de son processus (applis empaquetées).
+    pub aumid: String,
+    pub title: String,
+    pub visible: bool,
+    /// Masquée par DWM (autre bureau virtuel, appli suspendue).
+    pub cloaked: bool,
+    pub area: i64,
+}
+
+/// Ce qu'on sait de l'application : son nom et, selon sa clé, son AppID, la cible et les arguments du raccourci.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppHints {
+    pub title: String,
+    pub aumid: String,
+    pub target: String,
+    pub args: String,
+}
+
+impl AppHints {
+    /// Indices tirés de la seule clé (AppID d'une clé `shell:AppsFolder\…`) ; le raccourci est lu à part.
+    pub fn from_key(app_key: &str, title: &str) -> Self {
+        let aumid = app_key.strip_prefix(crate::apps::APPS_FOLDER).unwrap_or_default().to_string();
+        AppHints { title: title.into(), aumid, ..Default::default() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    /// Fenêtres principales, la meilleure d'abord.
+    Windows(Vec<isize>),
+    /// Processus présent, mais aucune fenêtre affichée : réduite dans la zone de notification.
+    InTray,
+    Closed,
+}
+
+fn norm(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+fn file_stem(path: &str) -> &str {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    name.rsplit_once('.').map_or(name, |(s, _)| s)
+}
+
+fn words(s: &str) -> Vec<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+}
+
+/// Fenêtres de l'application, par indices de plus en plus faibles : AppUserModelID, exécutable cible du raccourci,
+/// nom d'exécutable ou de produit (arguments du lanceur, dossier d'installation, nom de l'appli), puis titre. Une
+/// méthode sans fenêtre affichée passe la main à la suivante.
+pub fn find_app_windows(wins: &[WinInfo], app: &AppHints) -> Found {
+    let target = app.target.to_lowercase();
+    // `Update.exe --processStart Discord.exe` : l'exécutable lancé, puis le dossier du lanceur (…\Discord\Update.exe).
+    let mut names: Vec<String> = app.args.split_whitespace().map(|a| a.trim_matches('"')).filter(|a| a.to_lowercase().ends_with(".exe")).map(|a| norm(file_stem(a))).collect();
+    if let Some(dir) = app.target.rsplit(['\\', '/']).nth(1) {
+        names.push(norm(dir));
+    }
+    names.push(norm(&app.title));
+    names.retain(|n| !n.is_empty());
+    let by_aumid = |w: &WinInfo| !app.aumid.is_empty() && w.aumid.eq_ignore_ascii_case(&app.aumid);
+    let by_target = |w: &WinInfo| !target.is_empty() && w.exe.to_lowercase() == target;
+    let by_name = |w: &WinInfo| {
+        let (exe, product) = (norm(file_stem(&w.exe)), norm(&w.product));
+        names.iter().any(|n| *n == exe || *n == product)
+    };
+    let (want, me) = (words(&app.title), norm(&app.title));
+    // « Discord » ne prend pas une fenêtre de DiscordCanary.exe, même si son titre finit par « - Discord ».
+    let by_title = |w: &WinInfo| {
+        let exe = norm(file_stem(&w.exe));
+        !want.is_empty() && words(&w.title).windows(want.len()).any(|s| s == want) && !(exe.len() > me.len() && exe.starts_with(&me))
+    };
+    let shown = |w: &WinInfo| w.visible && !w.cloaked && w.area > 0;
+    let tiers: [&dyn Fn(&WinInfo) -> bool; 4] = [&by_aumid, &by_target, &by_name, &by_title];
+    for t in tiers {
+        let mut v: Vec<&WinInfo> = wins.iter().filter(|w| shown(w) && t(w)).collect();
+        if v.is_empty() {
+            continue;
+        }
+        // Applis à plusieurs fenêtres : les petites (fenêtres d'appoint) après les grandes, sinon l'ordre de Z.
+        let big = v.iter().map(|w| w.area).max().unwrap_or(0);
+        v.sort_by_key(|w| w.area * 4 < big);
+        return Found::Windows(v.into_iter().map(|w| w.id).collect());
+    }
+    // Le titre seul ne prouve pas qu'un processus caché est l'appli.
+    if wins.iter().any(|w| !shown(w) && tiers[..3].iter().any(|t| t(w))) { Found::InTray } else { Found::Closed }
+}
+
 fn too_few(n: usize) -> String {
     if n == 1 { "Je ne vois qu'un écran".into() } else { format!("Je ne vois que {n} écrans") }
 }
@@ -207,7 +304,7 @@ pub struct AppsMove {
 
 fn known(inv: &Inventory, a: &Value) -> Result<(String, String), ToolError> {
     let KeyArgs { key } = parse(a)?;
-    inv.resolve(&key).ok_or_else(|| bad("application introuvable sur ce PC"))
+    inv.resolve(&key).ok_or_else(|| bad(inv.not_found(&key)))
 }
 
 fn key_schema() -> Value {
@@ -420,6 +517,79 @@ pub(crate) mod tests {
         assert_eq!(choose_window(&[1], &[1], 500), None, "on attend encore une nouvelle fenêtre");
         assert_eq!(choose_window(&[1], &[1], REUSE_AFTER_MS), Some(1), "instance unique : sa fenêtre existante");
         assert_eq!(choose_window(&[], &[], 10_000), None);
+    }
+
+    fn w(id: isize, exe: &str, aumid: &str, title: &str) -> WinInfo {
+        let product = file_stem(exe).to_string();
+        WinInfo { id, pid: id as u32, exe: exe.into(), product, aumid: aumid.into(), title: title.into(), visible: true, cloaked: false, area: 1920 * 1080 }
+    }
+    const DISCORD: &str = r"C:\Users\u\AppData\Local\Discord\app-1.0.9270\Discord.exe";
+    const CANARY: &str = r"C:\Users\u\AppData\Local\DiscordCanary\app-1.0.1\DiscordCanary.exe";
+    const SPOTIFY: &str = r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.301.234.0_x64__zpdnekdrzrea0\Spotify.exe";
+
+    fn discord_lnk() -> AppHints {
+        AppHints { title: "Discord".into(), aumid: String::new(), target: r"C:\Users\u\AppData\Local\Discord\Update.exe".into(), args: "--processStart Discord.exe".into() }
+    }
+
+    #[test]
+    fn discord_lance_par_update_exe() {
+        let wins = [w(1, CANARY, "", "Amis - Discord"), w(2, DISCORD, "", "Amis - Discord"), w(3, r"C:\x\Code.exe", "", "Discord.rs - Code")];
+        assert_eq!(find_app_windows(&wins, &discord_lnk()), Found::Windows(vec![2]), "par l'argument --processStart, jamais Canary");
+        // Raccourci illisible : le nom de l'appli suffit encore (exe Discord.exe), sans prendre Canary.
+        assert_eq!(find_app_windows(&wins, &AppHints::from_key(r"C:\m\Discord.url", "Discord")), Found::Windows(vec![2]));
+        let canary = AppHints { title: "Discord Canary".into(), target: r"C:\Users\u\AppData\Local\DiscordCanary\Update.exe".into(), args: "--processStart DiscordCanary.exe".into(), ..Default::default() };
+        assert_eq!(find_app_windows(&wins, &canary), Found::Windows(vec![1]));
+        // AUMID déclaré par la fenêtre : prioritaire.
+        let wins = [w(1, CANARY, "com.squirrel.DiscordCanary.DiscordCanary", "Discord"), w(2, DISCORD, "com.squirrel.Discord.Discord", "Discord")];
+        assert_eq!(find_app_windows(&wins, &AppHints { aumid: "com.squirrel.Discord.Discord".into(), ..discord_lnk() }), Found::Windows(vec![2]));
+    }
+
+    #[test]
+    fn discord_dans_la_zone_de_notification() {
+        let hidden = WinInfo { visible: false, ..w(2, DISCORD, "", "Discord") };
+        assert_eq!(find_app_windows(std::slice::from_ref(&hidden), &discord_lnk()), Found::InTray);
+        // Une fenêtre masquée par DWM (autre bureau, suspendue) n'est pas « affichée » non plus.
+        assert_eq!(find_app_windows(&[WinInfo { cloaked: true, ..w(2, DISCORD, "", "Discord") }], &discord_lnk()), Found::InTray);
+        assert_eq!(find_app_windows(&[], &discord_lnk()), Found::Closed);
+        // Fenêtre cachée d'un autre programme dont seul le titre correspond : rien n'indique que l'appli tourne.
+        assert_eq!(find_app_windows(&[WinInfo { visible: false, ..w(5, r"C:\x\Other.exe", "", "Discord") }], &discord_lnk()), Found::Closed);
+    }
+
+    #[test]
+    fn spotify_du_store_titre_du_morceau() {
+        let id = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
+        let app = AppHints::from_key(&format!(r"shell:AppsFolder\{id}"), "Spotify");
+        assert_eq!(app.aumid, id);
+        let wins = [w(1, r"C:\x\Code.exe", "", "Spotify - notes"), w(2, SPOTIFY, id, "Daft Punk - One More Time")];
+        assert_eq!(find_app_windows(&wins, &app), Found::Windows(vec![2]));
+        // Sans AUMID lisible : l'exécutable Spotify.exe ↔ « Spotify ».
+        let wins = [w(1, r"C:\x\Code.exe", "", "Spotify - notes"), w(2, SPOTIFY, "", "Daft Punk - One More Time")];
+        assert_eq!(find_app_windows(&wins, &app), Found::Windows(vec![2]));
+    }
+
+    #[test]
+    fn electron_sans_aumid_et_plusieurs_fenetres() {
+        // Slack : lanceur Squirrel, plusieurs processus, une petite fenêtre d'appoint plus récente que la principale.
+        let app = AppHints { title: "Slack".into(), target: r"C:\u\AppData\Local\slack\Update.exe".into(), args: "--processStart slack.exe".into(), ..Default::default() };
+        let exe = r"C:\u\AppData\Local\slack\app-4.0\slack.exe";
+        let wins = [WinInfo { area: 300 * 200, ..w(7, exe, "", "Huddle") }, w(8, exe, "", "Slack | général"), WinInfo { visible: false, ..w(9, exe, "", "") }];
+        assert_eq!(find_app_windows(&wins, &app), Found::Windows(vec![8, 7]));
+        // Produit déclaré dans l'exécutable, nom de fichier différent.
+        let wins = [WinInfo { product: "GitHub Desktop".into(), ..w(3, r"C:\u\GitHubDesktop\app-3\GitHubDesktop.exe", "", "GitHub Desktop") }];
+        let gh = AppHints { title: "GitHub Desktop".into(), target: r"C:\u\GitHubDesktop\Update.exe".into(), ..Default::default() };
+        assert_eq!(find_app_windows(&wins, &gh), Found::Windows(vec![3]));
+    }
+
+    #[test]
+    fn cible_puis_titre_en_dernier_recours() {
+        let app = AppHints { title: "VS Code".into(), target: r"C:\x\Code.exe".into(), ..Default::default() };
+        let wins = [w(1, r"C:\y\Other.exe", "", "VS Code astuces"), w(2, r"C:\X\code.exe", "", "Oniris - Visual Studio Code")];
+        assert_eq!(find_app_windows(&wins, &app), Found::Windows(vec![2]), "la cible du raccourci avant le titre");
+        // Jeu .url : exécutable inconnu, titre « Rocket League (64-bit…) ».
+        let rl = AppHints::from_key(r"C:\Bureau\Rocket League.url", "Rocket League");
+        let wins = [w(4, "", "", "Rocket League (64-bit, DX11, Cooked)"), w(5, "", "", "Rocket Leaguers fan club")];
+        assert_eq!(find_app_windows(&wins, &rl), Found::Windows(vec![4]));
+        assert_eq!(find_app_windows(&[w(5, "", "", "Rocketleague")], &rl), Found::Closed);
     }
 
     #[test]

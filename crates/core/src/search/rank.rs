@@ -203,19 +203,29 @@ fn recent(extra: &[&Item], usage: &UsageMap, limit: usize, now: i64) -> Vec<Hit>
     let known: HashMap<(ItemKind, &str), &Item> = extra.iter().map(|&i| ((i.kind, i.key.as_str()), i)).collect();
     let mut v: Vec<_> = usage.iter().map(|(k, &(s, t))| (k, bonus_of(s, t, now) as u32)).collect();
     v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let mut seen = std::collections::HashSet::new();
     v.into_iter()
         .filter_map(|((kind, key), score)| {
             let item = match kind {
+                // Fichiers temporaires (pièces jointes ouvertes, téléchargements en cours) : pas des récents utiles.
+                ItemKind::File | ItemKind::Dir if is_temp(key) => return None,
                 ItemKind::File | ItemKind::Dir => {
                     let name_start = key.rfind(SEPS).map_or(0, |i| i + 1);
                     Item { kind: *kind, key: key.clone(), title: key[name_start..].to_string(), subtitle: key[..name_start].trim_end_matches(SEPS).to_string() }
                 }
                 _ => (*known.get(&(*kind, key.as_str()))?).clone(),
             };
-            Some(Hit { item, score })
+            // Même appli sous deux raccourcis (Bureau et menu Démarrer…) : une seule ligne, la plus utilisée.
+            let dup = !matches!(kind, ItemKind::File | ItemKind::Dir) && !seen.insert((*kind, fold(&item.title)));
+            (!dup).then_some(Hit { item, score })
         })
         .take(limit)
         .collect()
+}
+
+fn is_temp(path: &str) -> bool {
+    let p = path.to_lowercase();
+    ["\\temp\\", "\\tmp\\", "\\inetcache\\", "\\temporary internet files\\"].iter().any(|t| p.contains(t))
 }
 
 #[cfg(test)]
@@ -345,6 +355,20 @@ mod tests {
         let h = query_at(&i, &[&extra], &u, "  ", 10, NOW);
         assert_eq!(keys(&h), ["app1", "C:\\a\\recent", "C:\\a\\vieux"]);
         assert_eq!(query_at(&i, &[&extra], &u, "", 2, NOW).len(), 2);
+    }
+
+    #[test]
+    fn recents_sans_fichiers_temporaires_ni_doublons() {
+        let app = |k: &str| Item { kind: ItemKind::App, key: k.into(), title: "Discord".into(), subtitle: String::new() };
+        let extra = vec![app(r"C:\Bureau\Discord.lnk"), app(r"C:\Menu\Discord.lnk")];
+        let mut u = UsageMap::new();
+        u.insert((ItemKind::App, r"C:\Bureau\Discord.lnk".into()), (1.0, NOW));
+        u.insert((ItemKind::App, r"C:\Menu\Discord.lnk".into()), (5.0, NOW));
+        u.insert((ItemKind::File, r"C:\Users\n\AppData\Local\Temp\piece-jointe.pdf".into()), (9.0, NOW));
+        u.insert((ItemKind::File, r"C:\Users\n\Documents\a.pdf".into()), (1.0, NOW));
+        u.insert((ItemKind::File, r"C:\Users\n\Documents\b\a.pdf".into()), (1.0, NOW));
+        let h = query_at(&FileIndex::new(), &[&extra], &u, "", 10, NOW);
+        assert_eq!(keys(&h), [r"C:\Menu\Discord.lnk", r"C:\Users\n\Documents\a.pdf", r"C:\Users\n\Documents\b\a.pdf"]);
     }
 
     #[test]

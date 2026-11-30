@@ -20,7 +20,7 @@ impl Drop for ScanGuard {
 
 /// Menus Démarrer (récursifs, utilisateur d'abord : il gagne les doublons) puis Bureaux (à plat, comme la
 /// recherche de Windows : beaucoup de jeux n'y ont que leur raccourci), via les dossiers connus.
-fn shortcut_dirs() -> Vec<(PathBuf, bool)> {
+pub(crate) fn shortcut_dirs() -> Vec<(PathBuf, bool)> {
     [(&FOLDERID_Programs, true), (&FOLDERID_CommonPrograms, true), (&FOLDERID_Desktop, false), (&FOLDERID_PublicDesktop, false)]
         .into_iter()
         .filter_map(|(id, recursive)| unsafe {
@@ -33,7 +33,7 @@ fn shortcut_dirs() -> Vec<(PathBuf, bool)> {
 }
 
 /// Applications du menu Démarrer vues par Windows (Store compris), en JSON ; vide si PowerShell échoue.
-fn start_apps_json() -> String {
+pub(crate) fn start_apps_json() -> String {
     use std::os::windows::process::CommandExt;
     let out = std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress"])
@@ -68,8 +68,10 @@ pub fn refresh(app: &AppHandle) {
     }
 }
 
-/// Au démarrage.
+/// Au démarrage. Les lancements d'`apps.launch` (IRIS, voix, barre) comptent dans les applis fréquentes.
 pub fn start(app: &AppHandle) {
+    let h = app.clone();
+    let _ = app.state::<AppState>().apps.on_launch.set(Box::new(move |key| crate::modules::search::record_use(&h, oniris_core::search::ItemKind::App, key)));
     refresh(app);
 }
 
@@ -77,5 +79,19 @@ pub fn start(app: &AppHandle) {
 pub fn on_panel_open(app: &AppHandle) {
     if app.state::<AppState>().apps.stale(now_ms()) {
         refresh(app);
+    }
+}
+
+#[cfg(test)]
+mod zz_probe {
+    #[test]
+    #[ignore]
+    fn zz_resolution_reelle() {
+        let inv = oniris_core::apps::Inventory::default();
+        inv.set(oniris_core::apps::merge_start_apps(oniris_core::apps::scan(&super::shortcut_dirs()), &super::start_apps_json()), 0);
+        for q in ["VS Code", "vscode", "ONIX", "discorde", "Visual Studio Code", "Microsoft Edge", "Edge", "Discord", "Spotify", "Steam", "Chrome", "Rocket League", "Obsidian", "Oniris", "Onyx", "explorateur", "Paramètres", "Calculatrice", "Bloc-notes", "Word", "Epic Games"] {
+            println!("PROBE {q:>20} -> {:?}", inv.resolve(q).map(|(k, t)| (t, k)));
+        }
+        println!("PROBE {:>20} -> {}", "(introuvable)", inv.not_found("Spotifaille Studio"));
     }
 }

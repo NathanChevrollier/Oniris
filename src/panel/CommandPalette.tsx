@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AppWindow, Calculator, FileText, Folder, FolderGit2, Globe, Slash, Star, StickyNote, Workflow, type LucideIcon } from "lucide-react";
+import { AppWindow, Calculator, FileText, Folder, FolderGit2, Globe, Slash, Star, StickyNote, Workflow, Zap, type LucideIcon } from "lucide-react";
 import { invoke, ipc, isTauri, listen, type ToolOutcome } from "../lib/ipc";
 import { friendlyError, useToolAction } from "../lib/toolAction";
 import { focusCard, usePaletteFocus } from "../lib/focusCard";
@@ -12,7 +12,10 @@ import { ask, cancel, useIris } from "../modules/iris/store";
 import { CommandBar } from "./CommandBar";
 import { usePanelStore } from "./store";
 import { useSettings, type Settings } from "../lib/settings";
-import { calc, convertMoney, convertUnits, parseMoney } from "./calc";
+import { calc, convertMoney, convertUnits, loadHistory, parseMoney, pushHistory, type CalcEntry } from "./calc";
+import { parseCommand, type Action } from "./commands";
+import { pcIpc } from "./QuickControls";
+import { FilePreview } from "./FilePreview";
 
 /** Premiers essais : des demandes qu'IRIS sait traiter (agenda, mails, rappels, minuteur, notes, météo). */
 export const SUGGESTIONS = ["Qu'est-ce que j'ai aujourd'hui ?", "Résume mes mails importants", "Rappelle-moi de boire de l'eau dans 1 h", "Minuteur 25 minutes", "Note idées pour le week-end", "Quel temps fera-t-il demain ?"];
@@ -25,18 +28,18 @@ export type SearchResult = { req: number; hits: Hit[]; indexing: boolean };
 type Opened = "done" | "pending" | "note" | "command";
 type IndexStatus = { state: "indexing"; done: number } | { state: "ready"; count: number };
 /** Lignes ajoutées par la barre elle-même : résultat de calcul (en tête) et recherche web (en dernier). */
-type Kind = ItemKind | "calc" | "web";
+type Kind = ItemKind | "calc" | "web" | "cmd";
 type Row = { item: { kind: Kind; key: string; title: string; subtitle: string }; score: number };
 type Rates = Record<string, number> | "loading" | "error" | null;
 
 const OPEN_FAILED = "Impossible d'ouvrir cet élément.";
 const DONE: ToolOutcome = { Done: { action_id: 0, output: {} } };
 const ICONS: Record<Kind, LucideIcon> = {
-  file: FileText, dir: Folder, app: AppWindow, project: FolderGit2, favorite: Globe, note: StickyNote, command: Slash, routine: Workflow, calc: Calculator, web: Globe,
+  file: FileText, dir: Folder, app: AppWindow, project: FolderGit2, favorite: Globe, note: StickyNote, command: Slash, routine: Workflow, calc: Calculator, web: Globe, cmd: Zap,
 };
 /** Libellé discret de la sorte, à droite de la ligne (fichiers : le type donné par Windows). */
 const KIND_LABEL: Record<Kind, string> = {
-  file: "Fichier", dir: "Dossier", app: "Application", project: "Projet", favorite: "Site favori", note: "Note", command: "Commande", routine: "Routine", calc: "", web: "",
+  file: "Fichier", dir: "Dossier", app: "Application", project: "Projet", favorite: "Site favori", note: "Note", command: "Commande", routine: "Routine", calc: "", web: "", cmd: "",
 };
 /** Rangée « Applis fréquentes » de la barre vide (miroir de `FREQUENT_APPS` dans src-tauri/src/modules/search.rs). */
 const FREQUENT_APPS = 8;
@@ -215,6 +218,12 @@ export function shortPath(p: string): string {
   return parts.length > 4 ? `…\\${parts.slice(-3).join("\\")}` : p;
 }
 
+/** Type de fichier affiché dans l'aperçu : celui que Windows a donné à l'icône (déjà chargée par la ligne), sinon l'extension. */
+const previewType = (path: string) => {
+  const ext = /\.([a-z0-9]{1,10})$/i.exec(path)?.[1];
+  return (ext && iconDone.get(`ext:${ext.toLowerCase()}`)?.type_name) || (ext ? `Fichier ${ext.toUpperCase()}` : null);
+};
+
 const parentOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf("\\"), 0)) || p;
 
 /** Commandes dont le nom commence par le mot tapé (le nom exact une fois l'argument commencé). */
@@ -260,12 +269,18 @@ export const paletteIpc = {
 };
 
 /** Calcul, conversion d'unités ou de devise en tête ; « Rechercher sur le web » en dernier. Texte libre seulement. */
-export function withExtras(text: string, hits: Hit[], rates: Rates, engine: Settings["web_search_engine"], chips: ChipId[] = []): Row[] {
+export function withExtras(text: string, hits: Hit[], rates: Rates, engine: Settings["web_search_engine"], chips: ChipId[] = [], history: CalcEntry[] = []): Row[] {
   const { q, scope } = parseQuery(text);
   if (scope !== null || !q.trim()) return hits;
+  // « = » seul : les derniers calculs, rien d'autre.
+  if (q.trim() === "=") return history.map((e) => ({ item: { kind: "calc", key: e.copy, title: e.title, subtitle: `${e.q} · Entrée pour copier` }, score: 0 }));
   const money = parseMoney(q);
   const r = chips.length ? null : convertUnits(q) ?? calc(q) ?? (money && rates && typeof rates === "object" ? convertMoney(money, rates) : null);
-  const top: Row[] = r ? [{ item: { kind: "calc", key: r.copy, title: r.title, subtitle: r.subtitle }, score: 0 }] : [];
+  const cmd = chips.length ? null : parseCommand(q);
+  const top: Row[] = [
+    ...(cmd ? [{ item: { kind: "cmd" as const, key: JSON.stringify(cmd), title: cmd.title, subtitle: cmd.subtitle }, score: 0 }] : []),
+    ...(r ? [{ item: { kind: "calc" as const, key: r.copy, title: r.title, subtitle: r.subtitle }, score: 0 }] : []),
+  ];
   const web: Row = { item: { kind: "web", key: q.trim(), title: `Rechercher « ${q.trim()} » sur ${ENGINES[engine] ?? "Google"}`, subtitle: "Ouvre ton navigateur" }, score: 0 };
   return [...top, ...hits, ...(!chips.length || chips.includes("web") ? [web] : [])];
 }
@@ -292,6 +307,8 @@ export function CommandPalette() {
   const [picked, setPicked] = useState<ChipId[]>([]);
   const chips = filters ? picked : [];
   const [sel, setSel] = useState(0);
+  /** Aperçu du fichier sélectionné (Ctrl+Espace, ou Espace dans une barre vide) ; Échap le ferme. */
+  const [prev, setPrev] = useState(false);
   const [indexing, setIndexing] = useState(false);
   const [indexed, setIndexed] = useState<number | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -310,7 +327,7 @@ export function CommandPalette() {
   };
 
   const search = (t: string, on: ChipId[] = chips) => {
-    setMsg(null); clear();
+    setMsg(null); clear(); armed.current = null;
     queued.current = null; // une Entrée en attente visait l'ancien texte
     const { q, scope } = parseQuery(t);
     setShown(true); setSel(0);
@@ -327,11 +344,13 @@ export function CommandPalette() {
       setHits(r.hits); setSel(0); setIndexing(r.indexing);
       const e = queued.current;
       queued.current = null;
-      if (e) submit(e.text, withExtras(e.text, splitFrequent(e.text, r.hits, on).rest, rates, engine, on), 0, e.ctrl, e.shift);
+      if (e) submit(e.text, withExtras(e.text, splitFrequent(e.text, r.hits, on).rest, rates, engine, on, history(e.text)), 0, e.ctrl, e.shift);
     }, () => { if (req === latest.current) { inflight.current = false; queued.current = null; setHits([]); } });
   };
 
-  const edit = (t: string) => { setText(t); search(t); };
+  const edit = (t: string) => { setText(t); setPrev(false); search(t); };
+  /** Historique des calculs, relu seulement quand la barre contient « = ». */
+  const history = (t: string) => (parseQuery(t).q.trim() === "=" ? loadHistory() : []);
 
   const pick = (next: ChipId[]) => { setPicked(next); if (text.trim() || shown) search(text, next); };
   const toggle = (id: ChipId) => pick(chips.includes(id) ? chips.filter((c) => c !== id) : [...chips, id]);
@@ -348,10 +367,33 @@ export function CommandPalette() {
     if (await run(c.run(arg))) reset();
   };
 
+  /** Commande directe armée (veille, extinction…) : la seconde Entrée sur la même ligne l'exécute. */
+  const armed = useRef<string | null>(null);
+  const exec = (a: Action): Promise<unknown> => {
+    switch (a.t) {
+      case "volume": return pcIpc.setVolume(a.percent);
+      case "mute": return pcIpc.setMute(a.muted);
+      case "bluetooth": return pcIpc.setBluetooth(a.on);
+      case "wifi": return pcIpc.setWifi(a.on);
+      case "power": return pcIpc.power(a.action);
+      case "taskmgr": return pcIpc.taskManager();
+      case "move": return invoke("palette_move_app", { key: a.app, screen: a.screen });
+    }
+  };
+  const direct = (key: string) => {
+    const d = JSON.parse(key) as ReturnType<typeof parseCommand> & object;
+    if (d.confirm && armed.current !== key) { armed.current = key; setMsg(d.confirm); return; }
+    armed.current = null;
+    exec(d.action).then(() => { reset(); setMsg(d.done); }, (e) => setMsg(friendlyError(String(e), "Action impossible pour le moment.")));
+  };
+
   const activate = (h: Row, ctrl: boolean, t: string) => {
     const it = h.item;
+    if (it.kind === "cmd") { direct(it.key); return; }
     if (it.kind === "command") { void runCommand(it.key, t); return; }
     if (it.kind === "calc") {
+      const q = parseQuery(t).q.trim();
+      if (q !== "=") pushHistory({ q, title: it.title, copy: it.key });
       navigator.clipboard.writeText(it.key).then(() => setMsg(`${it.key} copié`), () => setMsg("Copie impossible."));
       return;
     }
@@ -391,6 +433,12 @@ export function CommandPalette() {
     if (filters && e.ctrlKey && !e.altKey && !e.shiftKey && /^[0-7]$/.test(e.key)) {
       e.preventDefault(); // Ctrl+1..7 bascule une puce, Ctrl+0 les efface
       if (e.key === "0") pick([]); else toggle(CHIPS[Number(e.key) - 1].id);
+    } else if (e.key === " " && (e.ctrlKey || !text) && !e.altKey && !e.shiftKey && list[sel]?.item.kind === "file") {
+      e.preventDefault(); // Ctrl+Espace n'écrit rien ; Espace seul n'est pris que dans une barre vide (récents)
+      setPrev((v) => !v);
+    } else if (e.key === "Escape" && prev) {
+      e.stopPropagation();
+      setPrev(false);
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!list.length) { search(text); return; } // récents au premier geste, ou liste repliée par un clic ailleurs
@@ -433,7 +481,7 @@ export function CommandPalette() {
   useEffect(() => { document.getElementById(`pal-opt-${sel}`)?.scrollIntoView?.({ block: "nearest" }); }, [sel, hits, shown]);
 
   const { apps: frequent, rest } = splitFrequent(text, hits, chips);
-  const list = shown ? withExtras(text, rest, rates, engine, chips) : rest;
+  const list = shown ? withExtras(text, rest, rates, engine, chips, history(text)) : rest;
   const wantsRates = shown && parseQuery(text).scope === null && parseMoney(text) !== null;
   // Taux demandés une fois par ouverture (Rust les garde 12 h) ; un échec n'est pas retenté avant la fermeture.
   useEffect(() => {
@@ -476,6 +524,7 @@ export function CommandPalette() {
               {list.length > 0 && <span className="pal-sec">Récents</span>}
             </div>
           )}
+          {prev && list[sel]?.item.kind === "file" && <FilePreview path={list[sel].item.key} type={previewType(list[sel].item.key)} />}
           {list.length > 0 && (
             <ul className="pal-list" id="pal-list" role="listbox" aria-label="Résultats">
               {list.map((h, i) => {
@@ -484,7 +533,7 @@ export function CommandPalette() {
                 const tm = highlight(h.item.title, hq);
                 const sm = tm.length ? [] : highlight(sub, hq); // correspondance dans le chemin : marquée sur le chemin affiché
                 return (
-                  <li key={`${h.item.kind}:${h.item.key}`} id={`pal-opt-${i}`} role="option" aria-selected={i === sel}
+                  <li key={`${h.item.kind}:${h.item.key}:${i}`} id={`pal-opt-${i}`} role="option" aria-selected={i === sel}
                     className={`k-${h.item.kind}${i === sel ? " on" : ""}`} onMouseMove={() => setSel(i)}
                     onMouseDown={(e) => e.preventDefault()} onClick={(e) => activate(h, e.ctrlKey, text)}>
                     <RowIcon kind={h.item.kind} path={h.item.key} />
@@ -503,6 +552,7 @@ export function CommandPalette() {
             <span className="pal-err">{error}</span>
             <span>{error ? null : msg}</span>
             {note == null && showHint && <span className="pal-idx">indexation…{indexed != null && ` ${indexed.toLocaleString("fr-FR")} fichiers`}</span>}
+            {note == null && !showHint && list[sel]?.item.kind === "file" && <span className="pal-tip">{text ? "Ctrl+Espace" : "Espace"} aperçu</span>}
             {note == null && !showHint && list[sel]?.item.kind === "project" && <span className="pal-tip">Ctrl+↵ reprendre avec Claude</span>}
           </div>
         </div>

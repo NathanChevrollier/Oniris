@@ -15,7 +15,7 @@ const RE = new RegExp(
   "|(\\d+)\\s*h\\s*(\\d{1,2})(?![\\d.,:])(?:\\s*min\\b)?" + // 3-4 durée « 2h30 »
   "|((?:\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)|\\d+)(?:[.,]\\d+)?|[.,]\\d+)(e[+-]?\\d+)?" + // 5-6 nombre « 1 000,5 », « 1e6 »
   "|(\\*\\*|[-+*/^%();,×x÷:√π])" + // 7 opérateur
-  "|([a-zà-öø-ÿµ°]+))", // 8 mot : unité, suffixe, fonction, « de »
+  "|(q[13](?![a-z\\d])|[a-zà-öø-ÿµ°σ]+))", // 8 mot (« Q1 », « Q3 » : quartiles) : unité, suffixe, fonction, « de »
   "iy",
 );
 
@@ -69,6 +69,22 @@ const FUNCS: Record<string, [min: number, max: number, f: (...a: number[]) => nu
   sqrt: [1, 1, Math.sqrt], racine: [1, 1, Math.sqrt], abs: [1, 1, Math.abs],
   round: [1, 2, (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d], arrondi: [1, 2, (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d],
   min: [1, 99, Math.min], max: [1, 99, Math.max],
+  // Statistiques, arguments séparés par « ; » (la virgule reste le décimal). Quartiles : interpolation linéaire (Excel).
+  somme: [1, 99, (...a) => sum(a)], sum: [1, 99, (...a) => sum(a)],
+  moyenne: [1, 99, (...a) => mean(a)], moy: [1, 99, (...a) => mean(a)], mean: [1, 99, (...a) => mean(a)], avg: [1, 99, (...a) => mean(a)],
+  mediane: [1, 99, (...a) => quantile(a, 0.5)], "médiane": [1, 99, (...a) => quantile(a, 0.5)], median: [1, 99, (...a) => quantile(a, 0.5)],
+  q1: [1, 99, (...a) => quantile(a, 0.25)], q3: [1, 99, (...a) => quantile(a, 0.75)],
+  // Écart-type d'échantillon (n-1) : « Sx » ; de population (n) : « σ ». « 10 Sx » reste le suffixe de jeu (10^21).
+  sx: [2, 99, (...a) => deviation(a, 1)], ecartype: [2, 99, (...a) => deviation(a, 1)], "écartype": [2, 99, (...a) => deviation(a, 1)],
+  sigma: [1, 99, (...a) => deviation(a, 0)], "σ": [1, 99, (...a) => deviation(a, 0)],
+};
+const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+const mean = (a: number[]) => sum(a) / a.length;
+const deviation = (a: number[], ddof: number) => Math.sqrt(sum(a.map((x) => (x - mean(a)) ** 2)) / (a.length - ddof));
+const quantile = (a: number[], p: number) => {
+  const s = [...a].sort((x, y) => x - y);
+  const i = (s.length - 1) * p;
+  return s[Math.floor(i)] + (s[Math.ceil(i)] - s[Math.floor(i)]) * (i - Math.floor(i));
 };
 const own = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
 /** Unité connue : [grandeur, facteur] ; `hasOwn` écarte « constructor » et consorts. */
@@ -285,6 +301,20 @@ export function calc(text: string): CalcResult | null {
   const g = r.game && !target && !r.q.dim ? gameNotation(r.q.v) : null;
   if (g) return { title: `= ${g}`, subtitle: `${out.text} · Entrée pour copier`, copy: g.replace(/\s/g, "") };
   return { title: `= ${out.text}`, subtitle: `${s} · Entrée pour copier`, copy: out.copy };
+}
+
+/** Derniers calculs copiés (« = » seul les affiche) : 20 au plus, en localStorage, sans jamais échouer. */
+export type CalcEntry = { q: string; title: string; copy: string };
+const HISTORY_KEY = "oniris.calcHistory";
+const HISTORY_MAX = 20;
+export function loadHistory(): CalcEntry[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((e): e is CalcEntry => typeof e?.q === "string" && typeof e.title === "string" && typeof e.copy === "string").slice(0, HISTORY_MAX) : [];
+  } catch { return []; }
+}
+export function pushHistory(e: CalcEntry): void {
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify([e, ...loadHistory().filter((x) => x.q !== e.q)].slice(0, HISTORY_MAX))); } catch { /* stockage indisponible */ }
 }
 
 /* Unités : facteur vers l'unité de base de chaque grandeur (températures à part). */

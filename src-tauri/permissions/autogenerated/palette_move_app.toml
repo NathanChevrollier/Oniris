@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-palette-move-app"
+description = "Enables the palette_move_app command without any pre-configured scope."
+commands.allow = ["palette_move_app"]
+
+[[permission]]
+identifier = "deny-palette-move-app"
+description = "Denies the palette_move_app command without any pre-configured scope."
+commands.deny = ["palette_move_app"]

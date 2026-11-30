@@ -467,3 +467,56 @@ it("réglage coupé : pas de puces, aucun filtre, Ctrl+1 sans effet", async () =
   await userEvent.keyboard("{Control>}1{/Control}");
   expect(q).toHaveBeenLastCalledWith("rapport", null, expect.any(Number));
 });
+
+it("commande directe : « vol 30 » en tête, Entrée règle le volume sans interroger IRIS", async () => {
+  answer([]);
+  vi.mocked(invoke).mockImplementation((c) => (c === "pc_set_volume" ? Promise.resolve() : new Promise(() => {})) as never);
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "vol 30");
+  expect((await screen.findAllByRole("option"))[0]).toHaveTextContent("Régler le volume à 30 %");
+  await userEvent.keyboard("{Enter}");
+  expect(invoke).toHaveBeenCalledWith("pc_set_volume", { percent: 30 });
+  expect(await screen.findByRole("status")).toHaveTextContent("Volume à 30 %");
+});
+
+it("commande directe : la veille demande une seconde Entrée", async () => {
+  answer([]);
+  vi.mocked(invoke).mockImplementation((c) => (c === "pc_power" ? Promise.resolve() : new Promise(() => {})) as never);
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "veille");
+  await screen.findAllByRole("option");
+  await userEvent.keyboard("{Enter}");
+  expect(invoke).not.toHaveBeenCalledWith("pc_power", expect.anything());
+  await userEvent.keyboard("{Enter}");
+  expect(invoke).toHaveBeenCalledWith("pc_power", { action: "sleep" });
+});
+
+it("« = » seul : historique des calculs copiés", async () => {
+  localStorage.clear();
+  answer([]);
+  Object.assign(navigator, { clipboard: { writeText: vi.fn(() => Promise.resolve()) } });
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "12*3");
+  await screen.findAllByRole("option");
+  await userEvent.keyboard("{Enter}");
+  await userEvent.clear(bar());
+  await userEvent.type(bar(), "=");
+  const rows = await screen.findAllByRole("option");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveTextContent("= 36");
+  expect(rows[0]).toHaveTextContent("12*3");
+  localStorage.clear();
+});
+
+it("aperçu : Ctrl+Espace sur un fichier l'ouvre, Échap le ferme avant de vider la barre", async () => {
+  answer([hit("file", "C:\\u\\docs\\rapport.pdf", "rapport.pdf", "C:\\u\\docs")]);
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "rapport");
+  await screen.findAllByRole("option");
+  await userEvent.keyboard("{Control>} {/Control}");
+  expect(screen.getByRole("region", { name: "Aperçu de rapport.pdf" })).toBeInTheDocument();
+  expect(bar()).toHaveValue("rapport");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(bar()).toHaveValue("rapport");
+});

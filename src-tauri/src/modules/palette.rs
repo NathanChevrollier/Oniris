@@ -70,6 +70,18 @@ pub fn palette_web_search(app: AppHandle, state: State<'_, AppState>, q: String)
     crate::windows::close_panel(&app).map_err(|e| e.to_string())
 }
 
+/// Déplace une application ouverte vers un écran (commande directe de la barre) : même outil, mêmes garde-fous
+/// qu'IRIS (`apps.move`), résolution du nom par l'inventaire.
+#[tauri::command]
+pub async fn palette_move_app(app: AppHandle, key: String, screen: String) -> Result<(), String> {
+    use oniris_core::tools::ToolOutcome;
+    match crate::commands::dispatch_as_user(&app, "apps.move", serde_json::json!({ "key": key, "screen": screen })).await {
+        ToolOutcome::Done { .. } => Ok(()),
+        ToolOutcome::Failed { error, .. } => Err(error),
+        _ => Err("action refusée".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

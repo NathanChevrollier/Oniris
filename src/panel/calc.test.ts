@@ -1,5 +1,5 @@
-import { it, expect } from "vitest";
-import { calc, convertMoney, convertUnits, evaluate, parseMoney } from "./calc";
+import { it, expect, vi } from "vitest";
+import { calc, convertMoney, convertUnits, evaluate, loadHistory, parseMoney, pushHistory } from "./calc";
 
 it("priorités, parenthèses, puissance et unaire", () => {
   expect(evaluate("(12+8)*3")).toBe(60);
@@ -155,4 +155,46 @@ it("grands nombres des jeux : Sx, Sp, UVg…", () => {
   expect(t("2,5 Sx / 5")).toBe("= 500 Qi");
   expect(t("999,99 Qa + 0,01 Qa")).toBe("= 1 Qi");
   expect(t("3 km + 500 m")).toBe(`= 3,5 km`); // les unités restent
+});
+
+it("statistiques : arguments séparés par « ; »", () => {
+  expect(evaluate("somme(1;2;3;4)")).toBe(10);
+  expect(evaluate("moyenne(2;4;9)")).toBe(5);
+  expect(evaluate("moy(1;2)")).toBe(1.5);
+  expect(evaluate("médiane(7;1;3)")).toBe(3);
+  expect(evaluate("median(1;2;3;4)")).toBe(2.5);
+  expect(evaluate("Q1(1;2;3;4;5)")).toBe(2);
+  expect(evaluate("q3(1;2;3;4;5)")).toBe(4);
+  expect(evaluate("sigma(2;4;4;4;5;5;7;9)")).toBe(2); // population
+  expect(evaluate("σ(2;4;4;4;5;5;7;9)")).toBe(2);
+  expect(evaluate("ecartype(2;4;4;4;5;5;7;9)")).toBeCloseTo(2.13809);
+  expect(evaluate("moyenne(1+1;2*2)")).toBe(3);
+  expect(evaluate("moyenne(1,5;2,5)")).toBe(2); // virgule = décimale
+  expect(calc("moyenne(10;20)")?.copy).toBe("15");
+  for (const s of ["moyenne()", "moyenne(1;", "ecartype(3)", "moyenne(3 km;2)"]) expect(evaluate(s), s).toBeNull();
+});
+
+it("Sx : fonction avec parenthèse, suffixe de jeu sinon", () => {
+  expect(evaluate("Sx(1;3)")).toBeCloseTo(1.41421);
+  expect(evaluate("10 Sx")).toBe(1e22);
+  expect(evaluate("10sx + 1")).toBe(1e22 + 1);
+  expect(evaluate("2 * Sx(1;3)")).toBeCloseTo(2.82843);
+});
+
+it("historique des calculs : 20 au plus, sans doublon, résiste à un stockage cassé", () => {
+  const mem = new Map<string, string>();
+  const ls = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+  vi.stubGlobal("localStorage", ls);
+  for (let i = 0; i < 25; i++) pushHistory({ q: `1+${i}`, title: `= ${1 + i}`, copy: String(1 + i) });
+  pushHistory({ q: "1+24", title: "= 25", copy: "25" });
+  const h = loadHistory();
+  expect(h).toHaveLength(20);
+  expect(h[0].q).toBe("1+24");
+  expect(h.filter((e) => e.q === "1+24")).toHaveLength(1);
+  mem.set("oniris.calcHistory", "pas du json");
+  expect(loadHistory()).toEqual([]);
+  vi.stubGlobal("localStorage", { getItem: () => { throw new Error("bloqué"); }, setItem: () => { throw new Error("bloqué"); } });
+  expect(loadHistory()).toEqual([]);
+  expect(() => pushHistory({ q: "1+1", title: "= 2", copy: "2" })).not.toThrow();
+  vi.unstubAllGlobals();
 });

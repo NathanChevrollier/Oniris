@@ -125,3 +125,39 @@ it("le champ grandit avec le texte, bordures comprises, sans barre de défilemen
   expect(box.style.height).toBe("52px");
   expect(box.style.overflowY).toBe("hidden");
 });
+
+it("copier : le texte complet part dans le presse-papiers, « Copié » s'affiche puis disparaît", async () => {
+  const body = "Courses\nlait, pain\nœufs";
+  vi.spyOn(notesIpc, "list").mockResolvedValue([{ id: 5, body, pinned: false, created_ms: 1, updated_ms: Date.now() }]);
+  const write = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
+  try {
+    render(<NotesCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Copier Courses\nlait, pain\nœufs" }));
+    expect(write).toHaveBeenCalledWith(body);
+    expect(await screen.findByText("Copié")).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByText("Copié")).toBeNull(), { timeout: 2500 });
+    write.mockRejectedValueOnce(new Error("refusé"));
+    fireEvent.click(screen.getByRole("button", { name: "Copier Courses\nlait, pain\nœufs" }));
+    expect(await screen.findByText("Copie impossible")).toBeInTheDocument();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("une note longue est repliée ; « Afficher plus » la déplie en place, « Afficher moins » la replie", async () => {
+  const long = "Titre\n" + Array.from({ length: 8 }, (_, i) => `ligne ${i}`).join("\n");
+  vi.spyOn(notesIpc, "list").mockResolvedValue([
+    { id: 6, body: long, pinned: false, created_ms: 1, updated_ms: Date.now() },
+    { id: 7, body: "Courte\nune ligne", pinned: false, created_ms: 1, updated_ms: Date.now() },
+  ]);
+  const { container } = render(<NotesCard />);
+  const more = await screen.findByRole("button", { name: "Afficher plus" });
+  expect(screen.getAllByRole("button", { name: /Afficher/ })).toHaveLength(1); // la note courte n'en a pas
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  expect(container.querySelector("li.folded")).not.toBeNull();
+  await userEvent.click(more);
+  expect(screen.getByRole("button", { name: "Afficher moins" })).toHaveAttribute("aria-expanded", "true");
+  expect(container.querySelector("li.folded")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: /Modifier/ })).toBeNull(); // déplier n'ouvre pas l'édition
+  await userEvent.click(screen.getByRole("button", { name: "Afficher moins" }));
+  expect(container.querySelector("li.folded")).not.toBeNull();
+});

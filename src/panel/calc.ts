@@ -1,101 +1,255 @@
 /**
- * Calculs, conversions d'unités et de devises tapés dans la barre. Parseur maison à descente récursive :
- * jamais d'eval ni de Function, seuls des nombres, + - * / ^ %, parenthèses et « de » après un pourcentage.
+ * Calculs, durées, heures, unités et devises tapés dans la barre. Parseur maison à descente récursive :
+ * jamais d'eval ni de Function ; nombres (« 1 000 000 », « 2,5k », « 1e6 »), + - × / ^ %, parenthèses,
+ * « de » après un pourcentage, quelques fonctions sûres, durées « 2h30 », heures « 18:45 » et unités « 3 km ».
  */
 
-type Tok = { t: "num"; v: number } | { t: "op"; v: string };
+/** Quantité : valeur en unité de base, entier exact (`b`) tant que possible, grandeur et unité d'affichage. */
+type Q = { v: number; b?: bigint; dim: string | null; u: string | null; pct?: boolean };
+type Tok = { t: "num"; q: Q; sci: boolean } | { t: "op"; v: string } | { t: "id"; v: string };
+
+const OPS: Record<string, string> = { "**": "^", "×": "*", x: "*", X: "*", "÷": "/", ":": "/", ",": ";", "√": "sqrt", "π": "pi" };
+const RE = new RegExp(
+  "\\s*(?:" +
+  "(\\d{1,2}):(\\d{2})(?![\\d:])" + // 1-2 heure « 18:45 »
+  "|(\\d+)\\s*h\\s*(\\d{1,2})(?![\\d.,:])(?:\\s*min\\b)?" + // 3-4 durée « 2h30 »
+  "|((?:\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)|\\d+)(?:[.,]\\d+)?|[.,]\\d+)(e[+-]?\\d+)?" + // 5-6 nombre « 1 000,5 », « 1e6 »
+  "|(\\*\\*|[-+*/^%();,×x÷:√π])" + // 7 opérateur
+  "|([a-zà-öø-ÿµ°]+))", // 8 mot : unité, suffixe, fonction, « de »
+  "iy",
+);
 
 /** Découpe ; `null` dès qu'un caractère n'a rien à faire dans un calcul. */
 function tokens(s: string): Tok[] | null {
   const out: Tok[] = [];
-  const re = /\s*(?:(\d+(?:[.,]\d+)?|[.,]\d+)|(\*\*|[-+*/^%()×x÷:])|(de|of)\b)/iy;
   let i = 0;
   while (i < s.length) {
     if (/^\s+$/.test(s.slice(i))) break;
-    re.lastIndex = i;
-    const m = re.exec(s);
+    RE.lastIndex = i;
+    const m = RE.exec(s);
     if (!m) return null;
-    i = re.lastIndex;
-    if (m[1]) out.push({ t: "num", v: Number(m[1].replace(",", ".")) });
-    else if (m[2]) out.push({ t: "op", v: ({ "**": "^", "×": "*", x: "*", X: "*", "÷": "/", ":": "/" } as Record<string, string>)[m[2]] ?? m[2] });
-    else out.push({ t: "op", v: "of" });
+    i = RE.lastIndex;
+    if (m[1]) {
+      if (+m[1] > 23 || +m[2] > 59) return null;
+      out.push({ t: "num", q: { v: +m[1] * 3600 + +m[2] * 60, dim: "clock", u: null }, sci: false });
+    } else if (m[3]) {
+      if (+m[4] > 59) return null;
+      out.push({ t: "num", q: { v: +m[3] * 3600 + +m[4] * 60, dim: "time", u: "h" }, sci: false });
+    } else if (m[5]) {
+      const lit = m[5].replace(/[   ]/g, "").replace(",", ".");
+      const v = Number(lit + (m[6] ?? ""));
+      const b = /^\d+$/.test(lit) && !m[6] ? BigInt(lit) : Number.isSafeInteger(v) ? BigInt(v) : undefined;
+      out.push({ t: "num", q: { v, b, dim: null, u: null }, sci: !!m[6] });
+    } else if (m[7] === "√" || m[7] === "π") out.push({ t: "id", v: OPS[m[7]] });
+    else if (m[7]) out.push({ t: "op", v: OPS[m[7]] ?? m[7] });
+    else out.push({ t: "id", v: m[8] });
   }
   return out;
 }
 
-/** Valeur d'une expression, `null` si elle est invalide ou non finie. */
-export function evaluate(src: string): number | null {
+/* Suffixes (casse respectée : « M » million, « m » mètre) et fonctions sûres. */
+const SUFFIX: Record<string, number> = { k: 1e3, K: 1e3, M: 1e6, Md: 1e9, Mds: 1e9, md: 1e9, mds: 1e9, million: 1e6, millions: 1e6, milliard: 1e9, milliards: 1e9 };
+const FUNCS: Record<string, [min: number, max: number, f: (...a: number[]) => number]> = {
+  sqrt: [1, 1, Math.sqrt], racine: [1, 1, Math.sqrt], abs: [1, 1, Math.abs],
+  round: [1, 2, (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d], arrondi: [1, 2, (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d],
+  min: [1, 99, Math.min], max: [1, 99, Math.max],
+};
+const own = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
+/** Unité connue : [grandeur, facteur] ; `hasOwn` écarte « constructor » et consorts. */
+const unit = (name: string) => own(UNITS, name.toLowerCase());
+
+const num = (v: number, b?: bigint): Q => ({ v, b, dim: null, u: null });
+const fail = (): never => { throw new Error("calc"); };
+
+function add(a: Q, b: Q, sign: 1 | -1): Q {
+  if (b.pct) b = mul(a, b); // « 240 + 15 % » ajoute 15 % de 240
+  const v = a.v + sign * b.v;
+  const exact = a.b !== undefined && b.b !== undefined ? a.b + BigInt(sign) * b.b : undefined;
+  if (a.dim === "clock" && b.dim === "time") return { v, dim: "clock", u: null };
+  if (a.dim === "time" && b.dim === "clock" && sign === 1) return { v, dim: "clock", u: null };
+  // Heure moins heure : durée, en passant minuit au besoin (« 1:00 - 23:00 » = 2 h).
+  if (a.dim === "clock" && b.dim === "clock" && sign === -1) return { v: ((v % 86400) + 86400) % 86400, dim: "time", u: "h" };
+  if (a.dim !== b.dim || a.dim === "clock") fail();
+  return { v, b: exact, dim: a.dim, u: a.u ?? b.u };
+}
+function mul(a: Q, b: Q): Q {
+  if ((a.dim && b.dim) || a.dim === "clock" || b.dim === "clock") fail();
+  return { v: a.v * b.v, b: a.b !== undefined && b.b !== undefined ? a.b * b.b : undefined, dim: a.dim ?? b.dim, u: a.u ?? b.u };
+}
+function div(a: Q, b: Q): Q {
+  const exact = a.b !== undefined && b.b !== undefined && b.b !== 0n && a.b % b.b === 0n ? a.b / b.b : undefined;
+  if (!b.dim && a.dim !== "clock") return { v: a.v / b.v, b: exact, dim: a.dim, u: a.u };
+  if (a.dim === b.dim && a.dim !== "clock") return num(a.v / b.v); // « 3 km / 500 m » = 6
+  return fail();
+}
+function pow(a: Q, e: Q): Q {
+  if (a.dim || e.dim) fail();
+  // Entier exact seulement si le résultat reste raisonnable (≤ 1 000 chiffres).
+  const exact = a.b !== undefined && e.b !== undefined && e.b >= 0n && Number(e.b) * Math.log10(Math.abs(a.v) || 1) <= 1000 ? a.b ** e.b : undefined;
+  return { v: exact !== undefined ? Number(exact) : a.v ** e.v, b: exact, dim: null, u: null };
+}
+
+/** Évalue ; `work` : il y a eu un vrai calcul (opérateur, fonction, suffixe), pas une simple valeur. */
+function run(src: string): { q: Q; work: boolean } | null {
   const tk = tokens(src);
   if (!tk || tk.length === 0) return null;
   let p = 0;
+  let work = false;
   const peek = () => tk[p];
-  const isOp = (v: string) => peek()?.t === "op" && peek().v === v;
-  const fail = (): never => { throw new Error("calc"); };
+  const word = (t: Tok | undefined) => (t && t.t !== "num" ? t.v : "");
+  const id = () => (peek()?.t === "id" ? word(peek()) : "");
+  const isOp = (v: string) => peek()?.t === "op" && word(peek()) === v;
+  const isId = (v: string) => id().toLowerCase() === v;
 
-  // Un terme peut se terminer par un pourcentage nu : « 240 + 15 % » ajoute 15 % de 240.
-  const expr = (): number => {
-    let a = term().v;
+  const expr = (): Q => {
+    let a: Q = { ...term(), pct: false };
     while (isOp("+") || isOp("-")) {
-      const op = tk[p++].v;
-      const b = term();
-      const d = b.pct ? a * b.v : b.v;
-      a = op === "+" ? a + d : a - d;
+      const sign = word(tk[p++]) === "+" ? 1 : -1;
+      work = true;
+      a = add(a, term(), sign);
     }
     return a;
   };
-  const term = (): { v: number; pct: boolean } => {
+  const term = (): Q => {
     let r = unary();
     while (isOp("*") || isOp("/")) {
-      const op = tk[p++].v;
-      const b = unary().v;
-      r = { v: op === "*" ? r.v * b : r.v / b, pct: false };
+      const op = word(tk[p++]);
+      work = true;
+      const b = unary();
+      r = op === "*" ? mul(r, { ...b, pct: false }) : div(r, b);
     }
     return r;
   };
-  const unary = (): { v: number; pct: boolean } => {
-    if (isOp("-")) { p++; const r = unary(); return { v: -r.v, pct: r.pct }; }
+  const unary = (): Q => {
+    if (isOp("-")) { p++; const r = unary(); return { ...r, v: -r.v, b: r.b !== undefined ? -r.b : undefined }; }
     if (isOp("+")) { p++; return unary(); }
     return power();
   };
-  const power = (): { v: number; pct: boolean } => {
+  const power = (): Q => {
     const base = postfix();
     if (!isOp("^")) return base;
     p++;
-    return { v: base.v ** unary().v, pct: false };
+    work = true;
+    return pow(base, unary());
   };
-  const postfix = (): { v: number; pct: boolean } => {
-    let v = primary();
+  const postfix = (): Q => {
+    let q = primary();
     let pct = false;
-    while (isOp("%")) { p++; v /= 100; pct = true; }
-    if (pct && isOp("of")) { p++; return { v: v * unary().v, pct: false }; }
-    return { v, pct };
+    while (isOp("%")) { p++; q = num(q.v / 100); pct = true; work = true; }
+    if (pct && (isId("de") || isId("of"))) { p++; return mul(q, unary()); }
+    return pct ? { ...q, pct } : q;
   };
-  const primary = (): number => {
+  const primary = (): Q => {
     const x = tk[p++] ?? fail();
-    if (x.t === "num") return x.v;
-    if (x.v === "(") { const v = expr(); if (!isOp(")")) fail(); p++; return v; }
-    return fail();
+    if (x.t === "num") {
+      let q = x.q;
+      if (x.sci) work = true;
+      if (id() && q.dim === null) {
+        const f = own(SUFFIX, id());
+        if (f) { p++; work = true; const v = q.v * f; q = num(v, q.b !== undefined ? q.b * BigInt(f) : Number.isSafeInteger(v) ? BigInt(v) : undefined); }
+      }
+      const u = id() && q.dim === null ? unit(id()) : undefined;
+      if (u) { q = { v: q.v * u[1], dim: u[0], u: id().toLowerCase() }; p++; }
+      return q;
+    }
+    if (x.t === "op" && x.v === "(") { const q = expr(); if (!isOp(")")) fail(); p++; return q; }
+    if (x.t !== "id") return fail();
+    const name = x.v.toLowerCase();
+    if (name === "pi") { work = true; return num(Math.PI); }
+    const fn = own(FUNCS, name) ?? fail();
+    work = true;
+    if (name === "sqrt" && !isOp("(")) return num(Math.sqrt(dimless(power()))); // « √9 »
+    if (!isOp("(")) fail();
+    p++;
+    const args = [dimless(expr())];
+    while (isOp(";")) { p++; args.push(dimless(expr())); }
+    if (!isOp(")") || args.length < fn[0] || args.length > fn[1]) fail();
+    p++;
+    return num(fn[2](...args));
   };
+  const dimless = (q: Q) => (q.dim ? fail() : q.v);
 
   try {
-    const v = expr();
-    return p === tk.length && Number.isFinite(v) ? v : null;
+    const q = expr();
+    return p === tk.length && (q.b !== undefined || Number.isFinite(q.v)) ? { q, work } : null;
   } catch { return null; }
+}
+
+/** Valeur d'une expression sans unité, `null` si elle est invalide, non finie ou porte une unité. */
+export function evaluate(src: string): number | null {
+  const r = run(src);
+  return r && !r.q.dim ? r.q.v : null;
 }
 
 const fmt = (n: number, digits: number, grouping = true) =>
   new Intl.NumberFormat("fr-FR", { maximumSignificantDigits: digits, useGrouping: grouping }).format(n);
+const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const sup = (e: number) => (e < 0 ? "⁻" : "") + String(Math.abs(e)).replace(/\d/g, (d) => SUP[+d]);
+
+/** Nombre lisible (séparateurs de milliers) et brut (sans séparateur) ; notation scientifique hors d'échelle. */
+function show(q: Q, digits = 12): { text: string; copy: string } {
+  const sci = (m: number, e: number) => ({ text: `${fmt(m, 7)} × 10${sup(e)}`, copy: `${fmt(m, 7, false)}e${e}` });
+  if (q.b !== undefined && (q.b > BigInt(Number.MAX_SAFE_INTEGER) || -q.b > BigInt(Number.MAX_SAFE_INTEGER))) {
+    const s = (q.b < 0n ? -q.b : q.b).toString();
+    if (s.length <= 40) return { text: new Intl.NumberFormat("fr-FR").format(q.b), copy: q.b.toString() };
+    // shortcut: mantisse tronquée (pas arrondie) au-delà de 40 chiffres, suffisant pour un ordre de grandeur.
+    const r = sci(Number(`${s[0]}.${s.slice(1, 8)}`) * (q.b < 0n ? -1 : 1), s.length - 1);
+    return { ...r, copy: q.b.toString() };
+  }
+  const a = Math.abs(q.v);
+  if (a >= 1e15 || (a > 0 && a < 1e-6)) {
+    const [m, e] = q.v.toExponential(6).split("e");
+    return sci(Number(m), Number(e));
+  }
+  return { text: fmt(q.v, digits), copy: fmt(q.v, digits, false) };
+}
+
+/** « 3 h 15 », « 45 min », « 1 h 05 », « 2 min 30 s ». */
+function duration(sec: number): string {
+  const s = Math.round(Math.abs(sec));
+  const [h, m, r] = [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60];
+  const out = r ? `${h ? `${h} h ` : ""}${m} min ${r} s` : h ? `${h} h${m ? ` ${String(m).padStart(2, "0")}` : ""}` : `${m} min`;
+  return (sec < 0 ? "−" : "") + out;
+}
+
+const HM = new Set(["h", "heure", "heures", "min", "minute", "minutes"]);
+
+function format(q: Q): { text: string; copy: string } {
+  if (q.dim === "clock") {
+    const s = Math.round(((q.v % 86400) + 86400) % 86400 / 60) % 1440;
+    const t = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    return { text: t, copy: t };
+  }
+  if (q.dim === "time" && q.u && HM.has(q.u)) { const t = duration(q.v); return { text: t, copy: t }; }
+  if (!q.dim || !q.u) return show(q);
+  const n = show(num(q.v / unit(q.u)![1]));
+  return { text: `${n.text} ${q.u}`, copy: n.copy };
+}
 
 /** Résultat prêt à afficher (`title`) et à copier (`copy`, sans séparateur de milliers). */
 export type CalcResult = { title: string; subtitle: string; copy: string };
 
-/** « (12+8)*3 » ou « 15% de 240 » ; rien pour un nombre seul ou une date « 2026-11-14 ». */
+const TO = /^(.+?)\s+(?:en|in|to|vers|->)\s+([a-zA-Zµ]+)$/i;
+
+/**
+ * « (12+8)*3 », « 15% de 240 », « 2h30 + 45min », « 18:45 + 2h », « 3 km + 500 m en m » ;
+ * rien pour un nombre ou une durée seuls, ni pour une date « 2026-11-14 ».
+ */
 export function calc(text: string): CalcResult | null {
   const s = text.trim();
-  if (!/\d/.test(s) || /^[-+]?[\d.,]+$/.test(s) || /^\d+(-\d+)+$/.test(s)) return null; // nombre seul, date ou référence
-  const v = evaluate(s);
-  if (v === null) return null;
-  return { title: `= ${fmt(v, 12)}`, subtitle: `${s} · Entrée pour copier`, copy: fmt(v, 12, false) };
+  if (!/\d/.test(s) || /^\d+(-\d+)+$/.test(s)) return null; // date ou référence
+  const m = TO.exec(s);
+  const target = m ? unit(m[2]) : undefined;
+  const r = run(target ? m![1] : s);
+  if (!r) return null;
+  let out: { text: string; copy: string };
+  if (target) {
+    if (r.q.dim !== target[0]) return null;
+    const n = show(num(r.q.v / target[1]), 6); // comme convertUnits
+    out = { text: `${n.text} ${m![2]}`, copy: n.copy };
+  } else if (r.work) out = format(r.q);
+  else return null; // valeur seule : « 42 », « 1 000 000 », « 2h30 »
+  return { title: `= ${out.text}`, subtitle: `${s} · Entrée pour copier`, copy: out.copy };
 }
 
 /* Unités : facteur vers l'unité de base de chaque grandeur (températures à part). */
@@ -127,9 +281,10 @@ export function convertUnits(text: string): CalcResult | null {
   const v = evaluate(m[1]);
   const [a, b] = [m[2].toLowerCase(), m[3].toLowerCase()];
   if (v === null) return null;
+  const [ta, tb, ua, ub] = [own(TEMPS, a), own(TEMPS, b), unit(a), unit(b)];
   let out: number;
-  if (TEMPS[a] && TEMPS[b]) out = fromC(toC(v, TEMPS[a]), TEMPS[b]);
-  else if (UNITS[a] && UNITS[b] && UNITS[a][0] === UNITS[b][0]) out = (v * UNITS[a][1]) / UNITS[b][1];
+  if (ta && tb) out = fromC(toC(v, ta), tb);
+  else if (ua && ub && ua[0] === ub[0]) out = (v * ua[1]) / ub[1];
   else return null;
   return { title: `= ${fmt(out, 6)} ${m[3]}`, subtitle: `${fmt(v, 12)} ${m[2]} en ${m[3]} · Entrée pour copier`, copy: fmt(out, 6, false) };
 }

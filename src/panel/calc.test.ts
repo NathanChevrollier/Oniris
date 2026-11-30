@@ -54,3 +54,95 @@ it("devises : lecture de la demande et conversion avec de faux taux", () => {
   expect(convertMoney({ amount: 10, from: "USD", to: "GBP" }, rates)?.copy).toBe("2,50");
   expect(convertMoney({ amount: 10, from: "USD", to: "JPY" }, rates)).toBeNull();
 });
+
+const t = (s: string) => calc(s)?.title;
+const NB = " "; // séparateur de milliers fr-FR
+
+it("nombres avec espaces, séparateurs de milliers, virgule ou point décimal", () => {
+  expect(evaluate("1 000 000 × 3")).toBe(3_000_000);
+  expect(evaluate("1 000 + 1 000")).toBe(2000);
+  expect(evaluate("1 000,5 + 0.5")).toBe(1001);
+  expect(evaluate(" 12  +  3 ")).toBe(15);
+  expect(t("1 000 000 × 3")).toBe(`= 3${NB}000${NB}000`);
+  expect(calc("1 000 000 × 3")?.copy).toBe("3000000");
+  expect(evaluate("1 0000")).toBeNull(); // groupe de 4 chiffres : pas un séparateur
+  expect(evaluate("06 12 34 56 78")).toBeNull(); // numéro de téléphone
+});
+
+it("suffixes k, M, Md et notation 1e6", () => {
+  expect(evaluate("3k + 500")).toBe(3500);
+  expect(evaluate("2,5M")).toBe(2_500_000);
+  expect(evaluate("1,2 Md")).toBe(1_200_000_000);
+  expect(evaluate("4 milliards / 2 millions")).toBe(2000);
+  expect(evaluate("1e6 + 1")).toBe(1_000_001);
+  expect(evaluate("2,5e-3 * 1000")).toBe(2.5);
+  expect(t("1e6")).toBe(`= 1${NB}000${NB}000`);
+  expect(t("3k")).toBe(`= 3${NB}000`);
+});
+
+it("grands nombres : entiers exacts au-delà de 2^53, notation scientifique sinon", () => {
+  expect(calc("2^64")).toMatchObject({ title: `= 18${NB}446${NB}744${NB}073${NB}709${NB}551${NB}616`, copy: "18446744073709551616" });
+  expect(calc("9007199254740993 + 2")?.copy).toBe("9007199254740995");
+  expect(calc("123456789 × 987654321 × 1000")?.copy).toBe("121932631112635269000");
+  expect(calc("99999999999 * 99999999999 - 1")?.copy).toBe("9999999999800000000000");
+  expect(calc("10^50")).toMatchObject({ title: "= 1 × 10⁵⁰", copy: `1${"0".repeat(50)}` });
+  expect(calc("2^0,5 * 1e20")).toMatchObject({ title: "= 1,414214 × 10²⁰", copy: "1,414214e20" });
+  expect(calc("1 / 3e9")?.title).toBe("= 3,333333 × 10⁻¹⁰");
+  expect(calc("2^10000")).toBeNull(); // hors d'échelle
+  expect(calc("1,5 * 2")?.copy).toBe("3");
+});
+
+it("heures et durées", () => {
+  expect(t("2h30 + 45min")).toBe("= 3 h 15");
+  expect(t("14h - 9h30")).toBe("= 4 h 30");
+  expect(t("3 × 1h20")).toBe("= 4 h");
+  expect(t("1h05 + 2 h 10")).toBe("= 3 h 15");
+  expect(t("45min + 10 min")).toBe("= 55 min");
+  expect(t("1h20 / 3")).toBe("= 26 min 40 s");
+  expect(t("2h30 en min")).toBe("= 150 min");
+  expect(t("90 min en h")).toBe("= 1,5 h");
+  expect(t("18:45 + 2h")).toBe("= 20:45");
+  expect(t("23:30 + 1h45")).toBe("= 01:15"); // passe minuit
+  expect(t("17:30 - 45 min")).toBe("= 16:45");
+  expect(t("13:00 - 9:30")).toBe("= 3 h 30");
+  expect(calc("18:45 + 2h")?.copy).toBe("20:45");
+  for (const s of ["18:45 + 18:00", "18:45 × 2", "25:00 + 1h", "2h70 + 1h", "2h + 3"]) expect(calc(s), s).toBeNull();
+});
+
+it("unités dans les calculs", () => {
+  expect(t("3 km + 500 m")).toBe("= 3,5 km");
+  expect(t("500 m + 3 km")).toBe(`= 3${NB}500 m`);
+  expect(calc("3 km + 500 m")?.copy).toBe("3,5");
+  expect(t("2 kg × 3")).toBe("= 6 kg");
+  expect(t("3 km / 500 m")).toBe("= 6");
+  expect(t("3 km + 500 m en m")).toBe(`= 3${NB}500 m`);
+  expect(t("1 Go + 512 Mo en Mo")).toBe(`= 1${NB}536 Mo`);
+  expect(t("10 km en mi")).toBe("= 6,21371 mi");
+  expect(convertUnits("1 000 m en km")?.copy).toBe("1");
+  for (const s of ["3 km + 2 kg", "2 kg × 3 kg", "3 km + 500 m en kg", "3 pommes + 2"]) expect(calc(s), s).toBeNull();
+});
+
+it("fonctions sûres et pi", () => {
+  expect(evaluate("sqrt(16) + abs(-2)")).toBe(6);
+  expect(evaluate("√9 * 2")).toBe(6);
+  expect(evaluate("round(2,567; 2)")).toBe(2.57);
+  expect(evaluate("round(2.5)")).toBe(3);
+  expect(evaluate("max(3; 7, 5)")).toBe(7);
+  expect(evaluate("min(4; 2) + 1")).toBe(3);
+  expect(evaluate("2 * pi")).toBeCloseTo(6.2832, 3);
+  expect(evaluate("π")).toBeCloseTo(3.14159, 4);
+  for (const s of ["sqrt", "max()", "round(1;2;3)", "sqrt(4 km)", "constructor(1)", "toString(1)", "__proto__", "valueOf(2)"]) {
+    expect(evaluate(s), s).toBeNull();
+  }
+});
+
+it("non-régression : valeurs seules, dates et textes ne sont pas des calculs", () => {
+  for (const s of ["42", "-5", "1,5", "1 000 000", "2h30", "45 min", "18:45", "3 km", "2026-11-14", "12-05", "rapport", "facture 2026", "windows 11", "iphone 15 pro"]) {
+    expect(calc(s), s).toBeNull();
+  }
+  expect(calc("5 constructor en toString")).toBeNull();
+  expect(convertUnits("5 constructor en toString")).toBeNull();
+  expect(calc("30 € en $")).toBeNull(); // laissé aux devises
+  expect(t("50%")).toBe("= 0,5");
+  expect(t("15% de 240")).toBe("= 36");
+});

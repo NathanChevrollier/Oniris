@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Bell, Feather, Pin, Search, SearchX, Trash2 } from "lucide-react";
+import { Bell, Check, Copy, Feather, Pin, Search, SearchX, Trash2 } from "lucide-react";
 import { Empty } from "../../ui/Empty";
 import { Card } from "../../ui/Card";
 import { useTopic } from "../../lib/data";
@@ -17,6 +17,8 @@ const UNDO_MS = 6000;
 const NONE: Note[] = [];
 /** Libellé lisible par un lecteur d'écran : la note entière serait lue à chaque bouton. */
 const label = (n: Note) => n.body.slice(0, 80);
+/** Au-delà, la note est repliée sur quelques lignes avec « Afficher plus ». */
+const isLong = (title: string, rest: string) => title.length > 160 || rest.split("\n").length > 4 || rest.length > 220;
 
 /** « à l'instant », « 5 min », « 3 h », « hier », « 12 nov. ». */
 export function ago(ms: number, now: Date): string {
@@ -61,6 +63,15 @@ function NoteItem({ n, now, onRun, onDelete }: {
   const editing = draft !== null;
   const [title, ...rest] = n.body.split("\n");
   const preview = rest.join("\n").trim();
+  const long = isLong(title, preview);
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (copied === null) return;
+    const t = setTimeout(() => setCopied(null), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const copy = () => navigator.clipboard.writeText(n.body).then(() => setCopied(true), () => setCopied(false));
 
   useEffect(() => {
     const el = box.current;
@@ -84,7 +95,7 @@ function NoteItem({ n, now, onRun, onDelete }: {
   };
 
   return (
-    <li className={`${n.pinned ? "pinned" : ""}${editing ? " editing" : ""}`}>
+    <li className={`${n.pinned ? "pinned" : ""}${editing ? " editing" : ""}${long && !expanded ? " folded" : ""}`}>
       {editing ? (
         <textarea ref={box} className="ninput nedit" rows={1} value={draft} aria-label={`Modifier ${label(n)}`} spellCheck={false}
           onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} onBlur={() => void save(false)} />
@@ -94,9 +105,17 @@ function NoteItem({ n, now, onRun, onDelete }: {
           {preview && <span className="nprev">{preview}</span>}
         </button>
       )}
+      {!editing && long && (
+        <button type="button" className="nmore" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Afficher moins" : "Afficher plus"}
+        </button>
+      )}
+      <span className="ncopied" role="status">{copied === true ? "Copié" : copied === false ? "Copie impossible" : ""}</span>
       {!editing && <time dateTime={new Date(n.updated_ms).toISOString()}>{ago(n.updated_ms, now)}</time>}
       {!editing && (
         <span className="acts">
+          <button type="button" className={copied ? "on" : undefined} aria-label={`Copier ${label(n)}`} title="Copier"
+            onClick={() => void copy()}>{copied ? <Check size={13} /> : <Copy size={13} />}</button>
           <button type="button" className={n.pinned ? "on" : undefined} aria-label={`${n.pinned ? "Désépingler" : "Épingler"} ${label(n)}`} title={n.pinned ? "Désépingler" : "Épingler"}
             onClick={() => void onRun(notesIpc.pin(n.id, !n.pinned))}><Pin size={13} /></button>
           <button type="button" aria-label={`En rappel : ${label(n)}`} title="Créer un rappel" onClick={() => void onRun(notesIpc.toReminder(n.id))}><Bell size={13} /></button>

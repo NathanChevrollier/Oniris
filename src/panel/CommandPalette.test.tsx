@@ -508,6 +508,58 @@ it("« = » seul : historique des calculs copiés", async () => {
   localStorage.clear();
 });
 
+it("suggestion : « moy » propose moyenne(), Tab l'insère avec le curseur entre les parenthèses", async () => {
+  answer([]);
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "moy", { skipClick: true });
+  expect(screen.getByRole("group", { name: /Suggestions/ })).toHaveTextContent("moyenne(a; b; …)— moyenne d'une liste");
+  await userEvent.keyboard("{Tab}");
+  expect(bar()).toHaveValue("moyenne()");
+  expect((bar() as HTMLInputElement).selectionStart).toBe(8);
+  await userEvent.keyboard("12; ");
+  expect(bar()).toHaveValue("moyenne(12; )");
+  expect(screen.getByText(/moyenne\(nombres séparés par ;\) — ex\./)).toBeInTheDocument();
+});
+
+it("suggestion : « vol » + Tab ajoute un espace ; « spotify » ne propose rien ; Entrée garde son sens", async () => {
+  answer([hit("app", "C:\\m\\Spotify.lnk", "Spotify", "Application")]);
+  const open = vi.spyOn(searchIpc, "open").mockResolvedValue("done");
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "spotify", { skipClick: true });
+  await screen.findAllByRole("option");
+  expect(screen.queryByRole("group", { name: /Suggestions/ })).toBeNull();
+  await userEvent.keyboard("{Enter}");
+  expect(open).toHaveBeenCalledWith("app", "C:\\m\\Spotify.lnk");
+  await userEvent.type(bar(), "vol", { skipClick: true });
+  expect(screen.getByRole("group", { name: /Suggestions/ })).toHaveTextContent("vol 30");
+  await userEvent.keyboard("{Tab}");
+  expect(bar()).toHaveValue("vol ");
+});
+
+it("suggestion : destinations après « → », Alt+↓ change, Tab complète", async () => {
+  answer([]);
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "spotify → ", { skipClick: true });
+  expect(screen.getByRole("group", { name: /Suggestions/ })).toHaveTextContent("gauche");
+  await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}{Tab}");
+  expect(bar()).toHaveValue("spotify → droite");
+});
+
+it("« ? » seul : aide-mémoire ; un exemple cliquable remplit la barre", async () => {
+  const q = answer();
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "?", { skipClick: true });
+  expect(q).not.toHaveBeenCalled();
+  const help = screen.getByRole("region", { name: "Aide-mémoire" });
+  expect(screen.getByRole("region", { name: "Raccourcis clavier" })).toBeInTheDocument();
+  expect(screen.queryByRole("option")).toBeNull();
+  await userEvent.keyboard("{Enter}");
+  expect(bar()).toHaveValue("?");
+  await userEvent.click(help.querySelector("button[title]")!);
+  expect(bar()).toHaveValue("15% de 240");
+  expect(screen.queryByRole("region", { name: "Aide-mémoire" })).toBeNull();
+});
+
 it("aperçu : Ctrl+Espace sur un fichier l'ouvre, Échap le ferme avant de vider la barre", async () => {
   answer([hit("file", "C:\\u\\docs\\rapport.pdf", "rapport.pdf", "C:\\u\\docs")]);
   render(<CommandPalette />);

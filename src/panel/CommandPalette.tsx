@@ -16,6 +16,7 @@ import { calc, convertMoney, convertUnits, loadHistory, parseMoney, pushHistory,
 import { parseCommand, type Action } from "./commands";
 import { pcIpc } from "./QuickControls";
 import { FilePreview } from "./FilePreview";
+import { HELP, applySugg, suggest, type Hints } from "./catalog";
 
 /** Premiers essais : des demandes qu'IRIS sait traiter (agenda, mails, rappels, minuteur, notes, météo). */
 export const SUGGESTIONS = ["Qu'est-ce que j'ai aujourd'hui ?", "Résume mes mails importants", "Rappelle-moi de boire de l'eau dans 1 h", "Minuteur 25 minutes", "Note idées pour le week-end", "Quel temps fera-t-il demain ?"];
@@ -331,6 +332,8 @@ export function CommandPalette() {
     queued.current = null; // une Entrée en attente visait l'ancien texte
     const { q, scope } = parseQuery(t);
     setShown(true); setSel(0);
+    // « ? » seul : l'aide-mémoire, rien à chercher.
+    if (t.trim() === "?") { latest.current = 0; inflight.current = false; setHits([]); return; }
     if (scope === "command") { latest.current = 0; inflight.current = false; queued.current = null; setHits(commandHits(q)); setSel(0); return; }
     const kinds = scope ? [] : chipKinds(on);
     // « Web » seul : rien à chercher côté Rust, seule la ligne web reste.
@@ -348,7 +351,25 @@ export function CommandPalette() {
     }, () => { if (req === latest.current) { inflight.current = false; queued.current = null; setHits([]); } });
   };
 
-  const edit = (t: string) => { setText(t); setPrev(false); search(t); };
+  const edit = (t: string) => { setText(t); setCaret(null); setSg(0); setPrev(false); search(t); };
+  /** Curseur (null = fin du texte) et suggestion choisie ; `pendingCaret` : position à poser après le rendu. */
+  const [caret, setCaret] = useState<number | null>(null);
+  const [sg, setSg] = useState(0);
+  const pendingCaret = useRef<number | null>(null);
+  useEffect(() => {
+    if (pendingCaret.current == null) return;
+    input.current?.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    pendingCaret.current = null;
+  });
+  const complete = (i: number) => {
+    const s = hints.items[i];
+    if (!s) return;
+    const r = applySugg(text, Math.min(caret ?? text.length, text.length), s);
+    pendingCaret.current = r.caret;
+    edit(r.text);
+    setCaret(r.caret);
+    input.current?.focus();
+  };
   /** Historique des calculs, relu seulement quand la barre contient « = ». */
   const history = (t: string) => (parseQuery(t).q.trim() === "=" ? loadHistory() : []);
 
@@ -433,6 +454,14 @@ export function CommandPalette() {
     if (filters && e.ctrlKey && !e.altKey && !e.shiftKey && /^[0-7]$/.test(e.key)) {
       e.preventDefault(); // Ctrl+1..7 bascule une puce, Ctrl+0 les efface
       if (e.key === "0") pick([]); else toggle(CHIPS[Number(e.key) - 1].id);
+    } else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && hints.items.length) {
+      e.preventDefault(); // Tab complète la suggestion ; sans suggestion il garde son rôle (focus)
+      complete(sg);
+    } else if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp") && hints.items.length > 1) {
+      e.preventDefault(); // Alt+↑/↓ change de suggestion
+      setSg((s) => (s + (e.key === "ArrowDown" ? 1 : -1) + hints.items.length) % hints.items.length);
+    } else if (e.key === "Enter" && help) {
+      e.preventDefault(); // l'aide n'est pas une requête
     } else if (e.key === " " && (e.ctrlKey || !text) && !e.altKey && !e.shiftKey && list[sel]?.item.kind === "file") {
       e.preventDefault(); // Ctrl+Espace n'écrit rien ; Espace seul n'est pris que dans une barre vide (récents)
       setPrev((v) => !v);
@@ -481,7 +510,8 @@ export function CommandPalette() {
   useEffect(() => { document.getElementById(`pal-opt-${sel}`)?.scrollIntoView?.({ block: "nearest" }); }, [sel, hits, shown]);
 
   const { apps: frequent, rest } = splitFrequent(text, hits, chips);
-  const list = shown ? withExtras(text, rest, rates, engine, chips, history(text)) : rest;
+  const help = shown && text.trim() === "?";
+  const list = help ? [] : shown ? withExtras(text, rest, rates, engine, chips, history(text)) : rest;
   const wantsRates = shown && parseQuery(text).scope === null && parseMoney(text) !== null;
   // Taux demandés une fois par ouverture (Rust les garde 12 h) ; un échec n'est pas retenté avant la fermeture.
   useEffect(() => {
@@ -494,7 +524,9 @@ export function CommandPalette() {
   const hq = scope === "command" ? `/${q.split(" ")[0]}` : q;
   const note = error ?? msg;
   const showHint = indexing && text.trim() !== "" && scope !== "command";
-  const visible = list.length > 0 || frequent.length > 0 || note != null || showHint;
+  // Suggestions et rappel de syntaxe : seulement en texte libre (ni portée, ni aide, ni liste repliée).
+  const hints: Hints = shown && !help && scope === null ? suggest(text, Math.min(caret ?? text.length, text.length)) : { items: [], reminder: null };
+  const visible = list.length > 0 || frequent.length > 0 || note != null || showHint || help || hints.items.length > 0 || hints.reminder != null;
 
   // Clic hors de la barre (vide du panneau, carte…) : la liste se replie, le texte reste ; un clic dans la barre la rouvre.
   useEffect(() => {
@@ -510,6 +542,34 @@ export function CommandPalette() {
       <div className="sr-only"><span role="alert">{error}</span><span role="status">{error ? null : msg}</span></div>
       {visible && (
         <div className="pal-pop">
+          {hints.items.length > 0 && (
+            <div className="pal-sugg" role="group" aria-label="Suggestions (Tab pour compléter)">
+              {hints.items.map((s, i) => (
+                <button key={`${s.key}:${s.insert}`} type="button" className={i === sg ? "on" : ""} aria-pressed={i === sg}
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => complete(i)}>
+                  <b>{s.label}</b><span>— {s.desc}</span>{i === sg && <kbd aria-hidden>Tab</kbd>}
+                </button>
+              ))}
+            </div>
+          )}
+          {help && (
+            <div className="pal-help" role="region" aria-label="Aide-mémoire">
+              {HELP.map((g) => (
+                <section key={g.title} aria-label={g.title}>
+                  <span className="pal-sec">{g.title}</span>
+                  <ul>
+                    {g.items.map((it) => (
+                      <li key={it.text}>
+                        {it.ex !== undefined
+                          ? <button type="button" title="Remplir la barre" onMouseDown={(e) => e.preventDefault()} onClick={() => { edit(it.ex!); input.current?.focus(); }}><code>{it.text}</code><span>{it.desc}</span></button>
+                          : <div><code>{it.text}</code><span>{it.desc}</span></div>}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
           {frequent.length > 0 && (
             <div className="pal-freq" role="group" aria-label="Applis fréquentes">
               <span className="pal-sec">Applis fréquentes</span>
@@ -551,6 +611,7 @@ export function CommandPalette() {
           <div className="pal-foot" aria-hidden>
             <span className="pal-err">{error}</span>
             <span>{error ? null : msg}</span>
+            {note == null && hints.reminder && <span className="pal-tip">{hints.reminder}</span>}
             {note == null && showHint && <span className="pal-idx">indexation…{indexed != null && ` ${indexed.toLocaleString("fr-FR")} fichiers`}</span>}
             {note == null && !showHint && list[sel]?.item.kind === "file" && <span className="pal-tip">{text ? "Ctrl+Espace" : "Espace"} aperçu</span>}
             {note == null && !showHint && list[sel]?.item.kind === "project" && <span className="pal-tip">Ctrl+↵ reprendre avec Claude</span>}
@@ -559,7 +620,7 @@ export function CommandPalette() {
       )}
       <CommandBar inputRef={input} value={text} onIris={() => askIris(text, false)} onClaude={() => askIris(text, true)} role="combobox" aria-expanded={list.length > 0} aria-controls={list.length ? "pal-list" : undefined}
         aria-autocomplete="list" aria-activedescendant={list.length ? `pal-opt-${sel}` : undefined}
-        onChange={(e) => edit(e.target.value)} onKeyDown={onKeyDown}
+        onChange={(e) => { edit(e.target.value); setCaret(e.target.selectionStart); }} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKeyDown}
         onMouseDown={() => { if (!list.length) search(text); }} />
       {filters && (
         <div className="pal-chips" role="group" aria-label="Filtrer par type">

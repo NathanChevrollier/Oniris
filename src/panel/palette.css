@@ -30,6 +30,22 @@
 .pal-foot .pal-err{color:#ff9f8a}
 .pal-idx{color:var(--txt3)}
 .pal-tip{color:var(--txt3)}
+/* Suggestions pendant la frappe (au-dessus des résultats) et aide-mémoire « ? ». */
+.pal-sugg{display:flex;flex-direction:column;gap:2px;padding:0 0 4px}
+.pal-sugg button{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border:0;border-radius:10px;background:none;text-align:left;
+  font:500 12.5px var(--font);color:var(--txt2);cursor:pointer}
+.pal-sugg button b{font-weight:600;color:var(--txt);font-feature-settings:"tnum" 1}
+.pal-sugg button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--txt3)}
+.pal-sugg button.on,.pal-sugg button:hover{background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px rgba(255,140,100,.28)}
+.pal-sugg kbd{font:600 10.5px var(--font);padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.1);color:var(--txt2)}
+.pal-help{max-height:352px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent;padding-bottom:4px}
+.pal-help ul{list-style:none}
+.pal-help button,.pal-help li>div{display:flex;align-items:baseline;gap:10px;width:100%;padding:4px 10px;border:0;border-radius:9px;background:none;text-align:left;
+  font:12.5px var(--font);color:var(--txt3)}
+.pal-help button{cursor:pointer}
+.pal-help button:hover{background:rgba(255,255,255,.09)}
+.pal-help button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.pal-help code{flex:none;font:600 12.5px var(--font);color:var(--txt)}
 .pal-idx::before{content:"";display:inline-block;width:6px;height:6px;margin-right:7px;border-radius:50%;background:var(--acc);
   vertical-align:1px;animation:pal-pulse 1.2s ease-in-out infinite}
 @keyframes pal-pulse{50%{opacity:.25}}

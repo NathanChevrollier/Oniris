@@ -6,6 +6,7 @@ import { Panel } from "./Panel";
 import { usePanelStore } from "./store";
 import { ipc, invoke } from "../lib/ipc";
 import { timersIpc } from "../modules/timers/api";
+import { favoritesIpc } from "../modules/favorites/api";
 import { irisIpc } from "../modules/iris/api";
 import { useIris } from "../modules/iris/store";
 import { DEFAULT_SETTINGS } from "../lib/settings";
@@ -260,7 +261,33 @@ it("récents : chargés au premier geste dans la barre vide (clic ou ↓), jamai
   expect(q).not.toHaveBeenCalled();
   await userEvent.keyboard("{ArrowDown}");
   expect(q).toHaveBeenCalledWith("", null, expect.any(Number));
-  expect(await screen.findAllByRole("option")).toHaveLength(3);
+  // L'appli passe dans la rangée « Applis fréquentes » ; fichier et dossier restent dans les récents.
+  expect(await screen.findAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("group", { name: "Applis fréquentes" })).toHaveTextContent("Rapports");
+  expect(screen.getByText("Récents")).toBeInTheDocument();
+});
+
+it("applis fréquentes : un clic lance l'appli ; dès la frappe, la rangée disparaît", async () => {
+  answer([hit("app", "C:\\m\\Discord.lnk", "Discord", "Application"), hit("file", "C:\\u\\a.txt", "a.txt", "C:\\u")]);
+  const open = vi.spyOn(searchIpc, "open").mockResolvedValue("done");
+  render(<CommandPalette />);
+  await userEvent.keyboard("{ArrowDown}");
+  await userEvent.click(await screen.findByRole("button", { name: "Discord" }));
+  expect(open).toHaveBeenCalledWith("app", "C:\\m\\Discord.lnk");
+  await userEvent.type(bar(), "d", { skipClick: true });
+  await screen.findAllByRole("option");
+  expect(screen.queryByRole("group", { name: "Applis fréquentes" })).toBeNull();
+  expect(results()[0]).toHaveTextContent("Discord");
+});
+
+it("un favori est présenté comme « Site favori », avec l'icône du site", async () => {
+  answer([hit("favorite", "4", "Nexus", "nexus.example.com")]);
+  vi.spyOn(favoritesIpc, "list").mockResolvedValue([{ id: 4, title: "Nexus", url: "https://nexus.example.com", category: null, position: 0, icon: "data:image/png;base64,FAV" }]);
+  render(<CommandPalette />);
+  await userEvent.type(bar(), "nex", { skipClick: true });
+  const opt = await findResult();
+  expect(opt).toHaveTextContent("Site favori");
+  await waitFor(() => expect(opt.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,FAV"));
 });
 
 it("une correspondance dans le sous-titre seulement y est surlignée", async () => {

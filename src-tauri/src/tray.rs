@@ -12,7 +12,7 @@ use tauri_plugin_notification::NotificationExt as _;
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open", "Ouvrir Oniris").build(app)?;
     let settings = MenuItemBuilder::with_id("settings", "Réglages").build(app)?;
-    let pause = CheckMenuItemBuilder::with_id("pause", "Mettre la voix en pause").build(app)?;
+    let pause = CheckMenuItemBuilder::with_id("pause", "IRIS en veille").build(app)?;
     let clip_on = app.state::<AppState>().settings.read().clipboard_enabled;
     let clipboard = CheckMenuItemBuilder::with_id("clipboard", "Historique du presse-papiers").checked(clip_on).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quitter").build(app)?;
@@ -24,6 +24,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         let (clip, paused) = menu_checks(&st.settings.read(), st.voice_paused.load(Ordering::SeqCst));
         let _ = clipboard_item.set_checked(clip);
         let _ = pause_item.set_checked(paused);
+    });
+    // Veille basculée depuis l'en-tête du panneau : la case suit.
+    let pause_item = pause.clone();
+    app.listen("oniris://voice-paused", move |e| {
+        let _ = pause_item.set_checked(e.payload() == "true");
     });
     let mut tray = TrayIconBuilder::with_id("oniris")
         .tooltip("Oniris")
@@ -38,8 +43,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
             "pause" => {
                 // Relu par le pipeline vocal à chaque appui, et par l'écouteur du mot d'activation à chaque pas (micro fermé).
-                let on = pause.is_checked().unwrap_or(false);
-                app.state::<AppState>().voice_paused.store(on, Ordering::SeqCst);
+                crate::modules::voice::pipeline::set_paused(app, pause.is_checked().unwrap_or(false));
             }
             "clipboard" => {
                 // Windows coche ou décoche l'élément avant l'événement : on enregistre son nouvel état, hors du

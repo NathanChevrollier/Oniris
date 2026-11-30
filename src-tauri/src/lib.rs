@@ -46,6 +46,7 @@ pub fn run() {
             commands::panel_open,
             commands::panel_close,
             commands::panel_toggle,
+            commands::panel_pin,
             commands::pill_resize,
             commands::settings_get,
             commands::settings_save,
@@ -141,6 +142,8 @@ pub fn run() {
             modules::voice::pipeline::voice_expect_wake,
             modules::voice::pipeline::voice_false_wake,
             modules::voice::pipeline::voice_tap,
+            modules::voice::pipeline::voice_set_paused,
+            modules::voice::pipeline::voice_is_paused,
             modules::voice::azure::voice_azure_key_set,
             modules::voice::azure::voice_azure_key_status,
             modules::voice::azure::voice_azure_key_clear,
@@ -154,6 +157,7 @@ pub fn run() {
             modules::pc::pc_set_mute,
             modules::pc::pc_sound,
             modules::pc::pc_apps,
+            modules::pc::pc_batteries,
             modules::pc::pc_set_app,
             modules::pc::pc_outputs,
             modules::pc::pc_set_output,
@@ -243,6 +247,7 @@ pub fn run() {
             modules::sites::start(app.handle());
             modules::favicons::spawn(app.handle());
             modules::apps::start(app.handle());
+            modules::pc::start(app.handle());
             modules::projects::refresh(app.handle());
             let h = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || modules::indexer::start(&h));

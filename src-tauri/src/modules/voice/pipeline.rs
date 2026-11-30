@@ -258,7 +258,7 @@ impl Pipeline {
         if conf.paused || !conf.installed {
             self.phase(press, VoicePhase::Idle); // une voix coupée ne laisse pas la pilule en Speaking
             self.done(press);
-            return self.toast(if conf.paused { "Voix en pause" } else { "Voix non installée" });
+            return self.toast(if conf.paused { PAUSED_TOAST } else { "Voix non installée" });
         }
         self.phase(press, VoicePhase::Listening);
         // L'écouteur voit la phase changer et ferme son flux : un seul micro ouvert à la fois.
@@ -573,6 +573,7 @@ pub fn unload_on_fullscreen() {
 }
 type Voice = (tokio::sync::mpsc::UnboundedSender<Input>, Arc<Pipeline>);
 static VOICE: OnceLock<Voice> = OnceLock::new();
+const PAUSED_TOAST: &str = "IRIS est en veille";
 
 /// Entrée et pipeline, pour l'écouteur du mot d'activation.
 pub(super) fn voice() -> Option<&'static Voice> { VOICE.get() }
@@ -596,7 +597,7 @@ fn label(c: &Conf) -> &'static str {
     if !c.installed {
         NOT_INSTALLED
     } else if c.paused {
-        "en pause"
+        "en veille"
     } else {
         "prête"
     }
@@ -621,6 +622,19 @@ pub fn voice_false_wake() { send(Input::FalseWake) }
 /// Micro de la barre de commande et sphère d'IRIS : clic pour parler.
 #[tauri::command]
 pub fn voice_tap() { send(Input::Tap) }
+
+/// Veille d'IRIS (bouton de l'en-tête, menu de l'icône) : l'écouteur du mot d'activation ferme le micro à son pas
+/// suivant, un appui répond « IRIS est en veille ». `oniris://voice-paused` synchronise panneau, pilule et menu.
+pub fn set_paused(app: &AppHandle, on: bool) {
+    app.state::<AppState>().voice_paused.store(on, Ordering::SeqCst);
+    let _ = app.emit("oniris://voice-paused", on);
+}
+
+#[tauri::command]
+pub fn voice_set_paused(app: AppHandle, paused: bool) { set_paused(&app, paused) }
+
+#[tauri::command]
+pub fn voice_is_paused(app: AppHandle) -> bool { app.state::<AppState>().voice_paused.load(Ordering::SeqCst) }
 
 /// (positifs, négatifs) gardés par le mode apprentissage.
 #[tauri::command(async)]
@@ -1005,12 +1019,12 @@ pub(super) mod tests {
         let f = simple(Opts { conf: Conf { paused: true, ..Opts::default().conf }, ..Opts::default() });
         f.press().await;
         assert!(!f.has("mic"));
-        assert_eq!(f.toasts(), ["Voix en pause"]);
+        assert_eq!(f.toasts(), ["IRIS est en veille"], "raccourci sans effet en veille");
         let f = simple(Opts { conf: Conf { installed: false, ..Opts::default().conf }, ..Opts::default() });
         f.press().await;
         assert!(!f.has("mic"));
         assert_eq!(f.toasts(), ["Voix non installée"]);
-        assert_eq!(label(&Conf { installed: true, paused: true, ..Conf::default() }), "en pause");
+        assert_eq!(label(&Conf { installed: true, paused: true, ..Conf::default() }), "en veille");
         assert_eq!(label(&Conf { installed: true, ..Conf::default() }), "prête");
         assert_eq!(label(&Conf::default()), NOT_INSTALLED);
     }
@@ -1085,7 +1099,7 @@ pub(super) mod tests {
         tokio::time::timeout(Duration::from_secs(2), task).await.unwrap().unwrap();
         assert_eq!(f.last_phase(), Some(VoicePhase::Idle));
         assert!(!f.speaking.load(Ordering::SeqCst));
-        assert_eq!(f.toasts(), ["Il fait beau.", "Voix en pause"]);
+        assert_eq!(f.toasts(), ["Il fait beau.", PAUSED_TOAST]);
     }
 
     #[tokio::test]

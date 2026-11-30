@@ -96,7 +96,7 @@ export function Panel() {
   useEffect(() => { const un = listen<GlassMeasure>("oniris://glass", (e) => setGlassMeasure(e.payload)); return () => { un.then((f) => f()); }; }, []);
   useEffect(() => applyGlass(glassAlpha(settings.glass_mode, settings.glass_opacity, measured, settings.glass_app_boost)),
     [settings.glass_mode, settings.glass_opacity, settings.glass_app_boost, measured]);
-  const scrim = useVoidClick(() => void ipc.panelClose());
+  const scrim = useVoidClick(() => { if (!usePanelStore.getState().pinned) void ipc.panelClose(); });
   const pct = settings.panel_height_pct;
   const covered = welcome || accountsOpen || journalOpen || settingsAt !== null;
 

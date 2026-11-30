@@ -7,7 +7,7 @@ import { hhmm, useNow } from "../lib/time";
 import { PillTimer } from "../modules/timers/PillTimer";
 import { Orb } from "../ui/Orb";
 import { onIris } from "../modules/iris/api";
-import { onVoice, orbFor, useVoice, voiceIpc } from "../modules/voice/api";
+import { onVoice, orbFor, useVoice, useVoicePaused, voiceIpc } from "../modules/voice/api";
 import { onUpdate, restartText, retry, updateIpc, type UpdateStatus } from "../modules/settings/update";
 import { PillToast } from "../modules/voice/PillToast";
 import "../ui/tokens.css";
@@ -21,7 +21,8 @@ const HOVER_REARM_MS = 600;
 /** Seul abonné au niveau du micro (dizaines d'événements par seconde) : la pilule autour ne se redessine pas. */
 export function VoiceOrb({ thinking }: { thinking: boolean }) {
   const voice = useVoice();
-  return <Orb state={orbFor(voice.phase, thinking)} size={24} level={voice.level} />;
+  const asleep = useVoicePaused();
+  return <Orb state={orbFor(voice.phase, thinking, asleep)} size={24} level={voice.level} />;
 }
 
 /** Veille : délai avant de se cacher quand le curseur s'en va, puis le temps que l'îlot remonte avant de réduire la fenêtre. */

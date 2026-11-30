@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { create } from "zustand";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { invoke, listen } from "../../lib/ipc";
 import type { OrbState } from "../../ui/Orb";
@@ -23,6 +24,9 @@ export const voiceIpc = {
   learnClear: (): Promise<number> => invoke("voice_learn_clear"),
   /** Clic pour parler : ouvre l'écoute (fermée à la fin de la parole) ou la ferme. */
   tap: (): Promise<void> => invoke("voice_tap"),
+  /** Veille d'IRIS : mot d'activation coupé, micro fermé, appuis sans effet. */
+  setPaused: (paused: boolean): Promise<void> => invoke("voice_set_paused", { paused }),
+  isPaused: (): Promise<boolean> => invoke("voice_is_paused"),
   azureKeySet: (key: string): Promise<void> => invoke("voice_azure_key_set", { key }),
   azureKeyStatus: (): Promise<boolean> => invoke("voice_azure_key_status"),
   azureKeyClear: (): Promise<void> => invoke("voice_azure_key_clear"),
@@ -45,6 +49,24 @@ export function useVoice(): { phase: VoicePhase; level: number } {
   return v;
 }
 
-/** État de la sphère : la voix prime sur la réflexion d'IRIS. */
-export const orbFor = (phase: VoicePhase, thinking: boolean): OrbState =>
-  phase === "listening" ? "listening" : phase === "speaking" ? "speaking" : phase === "transcribing" || thinking ? "thinking" : "idle";
+/** État de la sphère : la voix prime sur la réflexion d'IRIS ; en veille et au repos, la sphère dort. */
+export const orbFor = (phase: VoicePhase, thinking: boolean, asleep = false): OrbState =>
+  phase === "listening" ? "listening" : phase === "speaking" ? "speaking" : phase === "transcribing" || thinking ? "thinking" : asleep ? "asleep" : "idle";
+
+const usePaused = create<{ paused: boolean }>(() => ({ paused: false }));
+let wired = false;
+/** Veille partagée par la fenêtre : lue une fois, puis suivie (`oniris://voice-paused`, menu de l'icône compris). */
+export function useVoicePaused(): boolean {
+  useEffect(() => {
+    if (wired) return;
+    wired = true;
+    void voiceIpc.isPaused().then((paused) => usePaused.setState({ paused }), () => {});
+    void listen<boolean>("oniris://voice-paused", (e) => usePaused.setState({ paused: e.payload }));
+  }, []);
+  return usePaused((s) => s.paused);
+}
+/** Bascule tout de suite à l'écran ; revient en arrière si Rust refuse. */
+export const setVoicePaused = (paused: boolean) => {
+  usePaused.setState({ paused });
+  return voiceIpc.setPaused(paused).catch(() => usePaused.setState({ paused: !paused }));
+};

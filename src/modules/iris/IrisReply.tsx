@@ -3,7 +3,7 @@ import { Sparkles, X } from "lucide-react";
 import { Orb } from "../../ui/Orb";
 import { usePanelStore } from "../../panel/store";
 import { onIris, type Brain } from "./api";
-import { orbFor, useVoice } from "../voice/api";
+import { orbFor, useVoice, useVoicePaused } from "../voice/api";
 import { Briefing, SegmentText } from "./Briefing";
 import { apply, ask, dismiss, loadStatus, useIris } from "./store";
 import "./iris.css";
@@ -17,7 +17,8 @@ const BRAIN: Record<Brain, string> = { fast: "éclair", local: "local", claude: 
 export function IrisOrb({ size }: { size: number }) {
   const thinking = useIris((s) => s.state === "thinking");
   const voice = useVoice();
-  return <Orb state={orbFor(voice.phase, thinking)} size={size} level={voice.level} />;
+  const asleep = useVoicePaused();
+  return <Orb state={orbFor(voice.phase, thinking, asleep)} size={size} level={voice.level} />;
 }
 
 /** « Prêt · local », « Réfléchit · Claude » ou « Local indisponible » ; l'état de Rust est relu à l'ouverture seulement. */
@@ -26,8 +27,10 @@ export function IrisStatusLine({ onFix }: { onFix?: () => void }) {
   const thinking = useIris((s) => s.state === "thinking");
   const brain = useIris((s) => s.brain);
   const local = useIris((s) => s.status?.local);
+  const asleep = useVoicePaused();
   useEffect(() => { if (open) void loadStatus(); }, [open]);
   const down = !thinking && local != null && local !== "ready";
+  if (asleep && !thinking) return <div className="orb-status asleep" role="status"><i />En veille</div>;
   const text = thinking ? `Réfléchit · ${brain ? BRAIN[brain] : "local"}` : down ? "Local indisponible" : local ? "Prêt · local" : "Prêt";
   if (down && onFix) return <button type="button" className="orb-status off" onClick={onFix} title="Ouvrir IRIS pour réparer"><i />{text} · Réparer</button>;
   return <div className={down ? "orb-status off" : thinking ? "orb-status busy" : "orb-status"} role="status"><i />{text}</div>;

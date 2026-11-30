@@ -3,7 +3,7 @@ pub mod geometry;
 
 use crate::state::AppState;
 use geometry::{panel_rect, pill_rect, Rect};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use oniris_core::time_util::now_ms;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -24,6 +24,12 @@ static LAST_CLOSE_MS: AtomicU64 = AtomicU64::new(0);
 const CLOSE_ANIM: Duration = Duration::from_millis(220);
 /// Incrémenté à chaque ouverture et fermeture : un masquage différé périmé (panneau rouvert entre-temps) s'abstient.
 static PANEL_GEN: AtomicU64 = AtomicU64::new(0);
+/// « Garder ouvert » (punaise de l'en-tête) : remis à zéro à chaque démarrage.
+static PINNED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_pinned(on: bool) {
+    PINNED.store(on, Ordering::SeqCst);
+}
 
 /// Écran principal (repli : premier écran disponible) : rectangle physique + échelle.
 fn primary(app: &AppHandle) -> tauri::Result<(Rect, f64)> {
@@ -163,14 +169,20 @@ pub fn close_on_blur(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(BLUR_DEBOUNCE);
         let refocused = window(&app, "panel").and_then(|w| w.is_focused()).unwrap_or(false);
-        let keep = app.state::<AppState>().settings.read().panel_keep_on_other_screen
+        let other_screen = app.state::<AppState>().settings.read().panel_keep_on_other_screen
             && cursor().is_some_and(|c| primary(&app).is_ok_and(|(m, _)| !geometry::contains(m, c)));
-        if !refocused && !keep && app.state::<AppState>().panel_open.load(Ordering::SeqCst) {
+        let open = app.state::<AppState>().panel_open.load(Ordering::SeqCst);
+        if blur_closes(open, refocused, PINNED.load(Ordering::SeqCst), other_screen) {
             if let Err(e) = close_panel(&app) {
                 tracing::error!("oniris: fermeture du panneau sur perte de focus : {e}");
             }
         }
     });
+}
+
+/// Fermeture sur perte de focus : panneau ouvert, pas repris, ni épinglé ni gardé pour un autre écran.
+fn blur_closes(open: bool, refocused: bool, pinned: bool, other_screen: bool) -> bool {
+    open && !refocused && !pinned && !other_screen
 }
 
 /// Position du curseur (pixels physiques du bureau virtuel).
@@ -189,5 +201,17 @@ mod tests {
         assert!(!toggle_reopens(10_000, 10_000 - REOPEN_GUARD_MS + 1));
         assert!(toggle_reopens(10_000, 10_000 - REOPEN_GUARD_MS));
         assert!(toggle_reopens(10_000, 0));
+    }
+    #[test]
+    fn epingle_le_panneau_ne_se_ferme_pas_sur_perte_de_focus() {
+        assert!(blur_closes(true, false, false, false));
+        assert!(!blur_closes(true, false, true, false), "épinglé");
+        assert!(!blur_closes(true, false, false, true), "autre écran");
+        assert!(!blur_closes(true, true, false, false), "focus repris");
+        assert!(!blur_closes(false, false, false, false), "déjà fermé");
+        set_pinned(true);
+        assert!(PINNED.load(Ordering::SeqCst));
+        set_pinned(false);
+        assert!(!PINNED.load(Ordering::SeqCst));
     }
 }

@@ -7,6 +7,7 @@ import { timersIpc } from "../modules/timers/api";
 import { notesIpc } from "../modules/notes/api";
 import { remindersIpc } from "../modules/reminders/api";
 import { agendaIpc } from "../modules/agenda/api";
+import { favoritesIpc } from "../modules/favorites/api";
 import { ask, cancel, useIris } from "../modules/iris/store";
 import { CommandBar } from "./CommandBar";
 import { usePanelStore } from "./store";
@@ -31,11 +32,30 @@ type Rates = Record<string, number> | "loading" | "error" | null;
 const OPEN_FAILED = "Impossible d'ouvrir cet élément.";
 const DONE: ToolOutcome = { Done: { action_id: 0, output: {} } };
 const ICONS: Record<Kind, LucideIcon> = {
-  file: FileText, dir: Folder, app: AppWindow, project: FolderGit2, favorite: Star, note: StickyNote, command: Slash, routine: Workflow, calc: Calculator, web: Globe,
+  file: FileText, dir: Folder, app: AppWindow, project: FolderGit2, favorite: Globe, note: StickyNote, command: Slash, routine: Workflow, calc: Calculator, web: Globe,
 };
 /** Libellé discret de la sorte, à droite de la ligne (fichiers : le type donné par Windows). */
 const KIND_LABEL: Record<Kind, string> = {
-  file: "Fichier", dir: "Dossier", app: "Application", project: "Projet", favorite: "Favori", note: "Note", command: "Commande", routine: "Routine", calc: "", web: "",
+  file: "Fichier", dir: "Dossier", app: "Application", project: "Projet", favorite: "Site favori", note: "Note", command: "Commande", routine: "Routine", calc: "", web: "",
+};
+/** Rangée « Applis fréquentes » de la barre vide (miroir de `FREQUENT_APPS` dans src-tauri/src/modules/search.rs). */
+const FREQUENT_APPS = 8;
+
+/** Barre vide sans puce : les applis fréquentes (en tête des récents côté Rust) passent dans leur rangée d'icônes. */
+export function splitFrequent(text: string, hits: Hit[], chips: ChipId[]): { apps: Hit[]; rest: Hit[] } {
+  if (text.trim() || chips.length) return { apps: [], rest: hits };
+  return { apps: hits.filter((h) => h.item.kind === "app").slice(0, FREQUENT_APPS), rest: hits.filter((h) => h.item.kind !== "app") };
+}
+
+/** Icônes des sites favoris (id -> favicon), relues à chaque ouverture du panneau. */
+let favIcons: Promise<Map<string, string>> | null = null;
+const favIcon = (id: string): Promise<IconInfo> => {
+  favIcons ??= favoritesIpc.list().then((l) => new Map(l.flatMap((f) => (f.icon ? [[String(f.id), f.icon] as [string, string]] : []))), () => new Map());
+  return favIcons.then((m) => ({ png: m.get(id) ?? null, type_name: null }));
+};
+const forgetFavIcons = () => {
+  favIcons = null;
+  for (const m of [iconReqs, iconDone]) for (const k of [...m.keys()]) if (k.startsWith("fav:")) m.delete(k);
 };
 
 /** Miroir de `modules::icons::Icon`. */
@@ -49,6 +69,7 @@ const iconReqs = new Map<string, Promise<IconInfo>>();
 const iconDone = new Map<string, IconInfo>();
 const iconKey = (kind: Kind, key: string): string | null => {
   if (kind === "app") return `app:${key}`;
+  if (kind === "favorite") return `fav:${key}`;
   const ext = kind === "file" ? /\.([a-z0-9]{1,10})$/i.exec(key)?.[1] : undefined;
   return ext ? `ext:${ext.toLowerCase()}` : null;
 };
@@ -64,7 +85,7 @@ function useIcon(kind: Kind, key: string): IconInfo | null {
     let alive = true;
     let req = iconReqs.get(k);
     if (!req) {
-      req = iconIpc.get(kind as "app" | "file", key).catch(() => NO_ICON).then((i) => { iconDone.set(k, i); return i; });
+      req = (kind === "favorite" ? favIcon(key) : iconIpc.get(kind as "app" | "file", key)).catch(() => NO_ICON).then((i) => { iconDone.set(k, i); return i; });
       iconReqs.set(k, req);
     }
     void req.then((i) => { if (alive) setV(i); });
@@ -306,7 +327,7 @@ export function CommandPalette() {
       setHits(r.hits); setSel(0); setIndexing(r.indexing);
       const e = queued.current;
       queued.current = null;
-      if (e) submit(e.text, withExtras(e.text, r.hits, rates, engine, on), 0, e.ctrl, e.shift);
+      if (e) submit(e.text, withExtras(e.text, splitFrequent(e.text, r.hits, on).rest, rates, engine, on), 0, e.ctrl, e.shift);
     }, () => { if (req === latest.current) { inflight.current = false; queued.current = null; setHits([]); } });
   };
 
@@ -393,7 +414,7 @@ export function CommandPalette() {
   useEffect(() => { handlers.current = { reset, edit, collapse }; });
 
   // Ouverture : focus dans la barre, sans recherche ; fermeture : on repart d'une barre vide.
-  useEffect(() => { if (open) input.current?.focus(); else { handlers.current.reset(); setPicked([]); } }, [open]);
+  useEffect(() => { if (open) input.current?.focus(); else { handlers.current.reset(); setPicked([]); forgetFavIcons(); } }, [open]);
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -411,7 +432,8 @@ export function CommandPalette() {
 
   useEffect(() => { document.getElementById(`pal-opt-${sel}`)?.scrollIntoView?.({ block: "nearest" }); }, [sel, hits, shown]);
 
-  const list = shown ? withExtras(text, hits, rates, engine, chips) : hits;
+  const { apps: frequent, rest } = splitFrequent(text, hits, chips);
+  const list = shown ? withExtras(text, rest, rates, engine, chips) : rest;
   const wantsRates = shown && parseQuery(text).scope === null && parseMoney(text) !== null;
   // Taux demandés une fois par ouverture (Rust les garde 12 h) ; un échec n'est pas retenté avant la fermeture.
   useEffect(() => {
@@ -424,7 +446,7 @@ export function CommandPalette() {
   const hq = scope === "command" ? `/${q.split(" ")[0]}` : q;
   const note = error ?? msg;
   const showHint = indexing && text.trim() !== "" && scope !== "command";
-  const visible = list.length > 0 || note != null || showHint;
+  const visible = list.length > 0 || frequent.length > 0 || note != null || showHint;
 
   // Clic hors de la barre (vide du panneau, carte…) : la liste se replie, le texte reste ; un clic dans la barre la rouvre.
   useEffect(() => {
@@ -440,6 +462,20 @@ export function CommandPalette() {
       <div className="sr-only"><span role="alert">{error}</span><span role="status">{error ? null : msg}</span></div>
       {visible && (
         <div className="pal-pop">
+          {frequent.length > 0 && (
+            <div className="pal-freq" role="group" aria-label="Applis fréquentes">
+              <span className="pal-sec">Applis fréquentes</span>
+              <div className="pal-apps">
+                {frequent.map((h) => (
+                  <button key={h.item.key} type="button" className="pal-app" title={h.item.title}
+                    onMouseDown={(e) => e.preventDefault()} onClick={(e) => activate(h, e.ctrlKey, text)}>
+                    <RowIcon kind="app" path={h.item.key} /><span>{h.item.title}</span>
+                  </button>
+                ))}
+              </div>
+              {list.length > 0 && <span className="pal-sec">Récents</span>}
+            </div>
+          )}
           {list.length > 0 && (
             <ul className="pal-list" id="pal-list" role="listbox" aria-label="Résultats">
               {list.map((h, i) => {

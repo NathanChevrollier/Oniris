@@ -711,6 +711,12 @@
           "markdownDescription": "Enables the panel_open command without any pre-configured scope."
         },
         {
+          "description": "Enables the panel_pin command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-panel-pin",
+          "markdownDescription": "Enables the panel_pin command without any pre-configured scope."
+        },
+        {
           "description": "Enables the panel_toggle command without any pre-configured scope.",
           "type": "string",
           "const": "allow-panel-toggle",
@@ -721,6 +727,12 @@
           "type": "string",
           "const": "allow-pc-apps",
           "markdownDescription": "Enables the pc_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_batteries command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-batteries",
+          "markdownDescription": "Enables the pc_batteries command without any pre-configured scope."
         },
         {
           "description": "Enables the pc_outputs command without any pre-configured scope.",
@@ -1041,6 +1053,12 @@
           "markdownDescription": "Enables the voice_install command without any pre-configured scope."
         },
         {
+          "description": "Enables the voice_is_paused command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-voice-is-paused",
+          "markdownDescription": "Enables the voice_is_paused command without any pre-configured scope."
+        },
+        {
           "description": "Enables the voice_learn_clear command without any pre-configured scope.",
           "type": "string",
           "const": "allow-voice-learn-clear",
@@ -1051,6 +1069,12 @@
           "type": "string",
           "const": "allow-voice-learn-count",
           "markdownDescription": "Enables the voice_learn_count command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the voice_set_paused command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-voice-set-paused",
+          "markdownDescription": "Enables the voice_set_paused command without any pre-configured scope."
         },
         {
           "description": "Enables the voice_status command without any pre-configured scope.",
@@ -1617,6 +1641,12 @@
           "markdownDescription": "Denies the panel_open command without any pre-configured scope."
         },
         {
+          "description": "Denies the panel_pin command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-panel-pin",
+          "markdownDescription": "Denies the panel_pin command without any pre-configured scope."
+        },
+        {
           "description": "Denies the panel_toggle command without any pre-configured scope.",
           "type": "string",
           "const": "deny-panel-toggle",
@@ -1627,6 +1657,12 @@
           "type": "string",
           "const": "deny-pc-apps",
           "markdownDescription": "Denies the pc_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_batteries command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-batteries",
+          "markdownDescription": "Denies the pc_batteries command without any pre-configured scope."
         },
         {
           "description": "Denies the pc_outputs command without any pre-configured scope.",
@@ -1947,6 +1983,12 @@
           "markdownDescription": "Denies the voice_install command without any pre-configured scope."
         },
         {
+          "description": "Denies the voice_is_paused command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-voice-is-paused",
+          "markdownDescription": "Denies the voice_is_paused command without any pre-configured scope."
+        },
+        {
           "description": "Denies the voice_learn_clear command without any pre-configured scope.",
           "type": "string",
           "const": "deny-voice-learn-clear",
@@ -1957,6 +1999,12 @@
           "type": "string",
           "const": "deny-voice-learn-count",
           "markdownDescription": "Denies the voice_learn_count command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the voice_set_paused command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-voice-set-paused",
+          "markdownDescription": "Denies the voice_set_paused command without any pre-configured scope."
         },
         {
           "description": "Denies the voice_status command without any pre-configured scope.",

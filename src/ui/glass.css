@@ -76,3 +76,6 @@
   background:color-mix(in srgb,var(--tint) 16%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
 .card .empty p{font-size:12.5px;line-height:1.35;color:var(--txt2)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* IRIS en veille : sphère atténuée et désaturée, plus aucune animation. */
+.orb[data-state=asleep]{opacity:.38;filter:grayscale(.7);--halo:.8;transition:opacity .4s,filter .4s}
+.orb[data-state=asleep] *{animation:none!important}

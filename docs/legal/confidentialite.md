@@ -26,7 +26,7 @@ Supprimer le dossier `%APPDATA%\Oniris` efface tout ce qu'Oniris sait de toi.
 
 ## Notifications
 
-Le **mélangeur de son** lit, sur ton PC seulement, les applications qui jouent du son (nom et icône de leur programme) et le nom de tes sorties audio : rien n'est enregistré, journalisé ni envoyé. Les **alarmes** (heure, jours, libellé) sont gardées dans `oniris.db`.
+Le **mélangeur de son** lit, sur ton PC seulement, les applications qui jouent du son (nom et icône de leur programme) et le nom de tes sorties audio : rien n'est enregistré, journalisé ni envoyé. Les **batteries des périphériques** (Bluetooth connectés, manettes Xbox) sont lues sur ton PC seulement, auprès de Windows : leur nom et leur niveau s'affichent dans les contrôles rapides (relus toutes les 60 s panneau ouvert, et toutes les 5 minutes panneau fermé pour l'alerte de manette faible). Ils ne sont ni enregistrés, ni journalisés, ni envoyés ; seul le nom d'une manette déjà signalée reste en mémoire jusqu'à sa recharge. Si tu demandes « quelle est la batterie de ma manette ? » à IRIS avec Claude, cette liste fait partie de la réponse envoyée à Anthropic, comme toute réponse d'outil. Les **alarmes** (heure, jours, libellé) sont gardées dans `oniris.db`.
 
 Le texte de tes rappels, le nom de tes minuteurs et le libellé de tes alarmes s'affichent dans les notifications de Windows. Windows les garde ensuite dans le centre de notifications jusqu'à ce que tu les effaces : toute personne qui a accès à ta session peut donc les lire.
 

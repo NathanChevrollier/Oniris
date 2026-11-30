@@ -22,6 +22,12 @@ pub fn panel_toggle(app: AppHandle) -> tauri::Result<()> {
     windows::toggle_panel(&app)
 }
 
+/// « Garder ouvert » : ni la perte de focus ni un clic à côté ne ferment le panneau (session seulement).
+#[tauri::command]
+pub fn panel_pin(pinned: bool) {
+    windows::set_pinned(pinned)
+}
+
 #[tauri::command]
 pub fn pill_resize(app: AppHandle, width: f64, asleep: Option<bool>) -> tauri::Result<()> {
     windows::place_pill(&app, width, asleep.unwrap_or(false))

@@ -3,7 +3,8 @@ import "./tokens.css";
 import "./glass.css";
 import "./motion.css";
 
-export type OrbState = "idle" | "listening" | "thinking" | "speaking";
+/** `asleep` : IRIS en veille (sphère atténuée, immobile). */
+export type OrbState = "idle" | "listening" | "thinking" | "speaking" | "asleep";
 
 /** Sphère d'IRIS : halo, ondes d'écoute, corps (blobs de couleur, tourbillon, reflet). Tout le mouvement est en CSS. */
 export function Orb({ state, size, level = 0 }: { state: OrbState; size: number; level?: number }) {

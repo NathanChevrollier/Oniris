@@ -23,7 +23,7 @@ beforeEach(() => {
   panelClose.mockReset();
   panelClose.mockResolvedValue(undefined);
   vi.spyOn(ipc, "panelClose").mockImplementation(panelClose as never);
-  usePanelStore.setState({ open: true, pending: [] });
+  usePanelStore.setState({ open: true, pending: [], pinned: false });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -42,6 +42,22 @@ it("clic sur le voile ferme, clic dans le panneau non", async () => {
   expect(panelClose).not.toHaveBeenCalled();
   await user.click(container.querySelector(".scrim")!);
   expect(panelClose).toHaveBeenCalledOnce();
+});
+
+it("épinglé (« Garder ouvert ») : le clic sur le voile ne ferme plus, Échap si", async () => {
+  const user = userEvent.setup();
+  const pin = vi.spyOn(ipc, "panelPin").mockResolvedValue();
+  const { container } = render(<Panel />);
+  await user.click(screen.getByRole("button", { name: "Garder ouvert" }));
+  expect(pin).toHaveBeenCalledWith(true);
+  await user.click(container.querySelector(".scrim")!);
+  expect(panelClose).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  expect(panelClose).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Ne plus garder ouvert" }));
+  expect(pin).toHaveBeenCalledWith(false);
+  await user.click(container.querySelector(".scrim")!);
+  expect(panelClose).toHaveBeenCalledTimes(2);
 });
 
 it("rien ne tourne quand le panneau est fermé ; body.closed suit l'état", () => {

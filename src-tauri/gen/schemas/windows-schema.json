@@ -477,6 +477,12 @@
           "markdownDescription": "Enables the iris_install_ollama command without any pre-configured scope."
         },
         {
+          "description": "Enables the iris_journal command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-iris-journal",
+          "markdownDescription": "Enables the iris_journal command without any pre-configured scope."
+        },
+        {
           "description": "Enables the iris_memories command without any pre-configured scope.",
           "type": "string",
           "const": "allow-iris-memories",
@@ -687,6 +693,12 @@
           "markdownDescription": "Enables the onboarding_set command without any pre-configured scope."
         },
         {
+          "description": "Enables the palette_move_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-palette-move-app",
+          "markdownDescription": "Enables the palette_move_app command without any pre-configured scope."
+        },
+        {
           "description": "Enables the palette_rates command without any pre-configured scope.",
           "type": "string",
           "const": "allow-palette-rates",
@@ -735,6 +747,12 @@
           "markdownDescription": "Enables the pc_batteries command without any pre-configured scope."
         },
         {
+          "description": "Enables the pc_open_setting command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-open-setting",
+          "markdownDescription": "Enables the pc_open_setting command without any pre-configured scope."
+        },
+        {
           "description": "Enables the pc_outputs command without any pre-configured scope.",
           "type": "string",
           "const": "allow-pc-outputs",
@@ -759,6 +777,12 @@
           "markdownDescription": "Enables the pc_set_bluetooth command without any pre-configured scope."
         },
         {
+          "description": "Enables the pc_set_default_output command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-set-default-output",
+          "markdownDescription": "Enables the pc_set_default_output command without any pre-configured scope."
+        },
+        {
           "description": "Enables the pc_set_mute command without any pre-configured scope.",
           "type": "string",
           "const": "allow-pc-set-mute",
@@ -775,6 +799,12 @@
           "type": "string",
           "const": "allow-pc-set-volume",
           "markdownDescription": "Enables the pc_set_volume command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_set_wifi command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-set-wifi",
+          "markdownDescription": "Enables the pc_set_wifi command without any pre-configured scope."
         },
         {
           "description": "Enables the pc_sound command without any pre-configured scope.",
@@ -915,6 +945,12 @@
           "markdownDescription": "Enables the search_open command without any pre-configured scope."
         },
         {
+          "description": "Enables the search_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-preview",
+          "markdownDescription": "Enables the search_preview command without any pre-configured scope."
+        },
+        {
           "description": "Enables the search_query command without any pre-configured scope.",
           "type": "string",
           "const": "allow-search-query",
@@ -949,6 +985,30 @@
           "type": "string",
           "const": "allow-sites-set",
           "markdownDescription": "Enables the sites_set command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the taskbar_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-taskbar-close",
+          "markdownDescription": "Enables the taskbar_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the taskbar_focus command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-taskbar-focus",
+          "markdownDescription": "Enables the taskbar_focus command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the taskbar_icon command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-taskbar-icon",
+          "markdownDescription": "Enables the taskbar_icon command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the taskbar_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-taskbar-list",
+          "markdownDescription": "Enables the taskbar_list command without any pre-configured scope."
         },
         {
           "description": "Enables the timers_cancel command without any pre-configured scope.",
@@ -1105,6 +1165,36 @@
           "type": "string",
           "const": "allow-weather-get",
           "markdownDescription": "Enables the weather_get command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspaces_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspaces-delete",
+          "markdownDescription": "Enables the workspaces_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspaces_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspaces-list",
+          "markdownDescription": "Enables the workspaces_list command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspaces_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspaces-rename",
+          "markdownDescription": "Enables the workspaces_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspaces_restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspaces-restore",
+          "markdownDescription": "Enables the workspaces_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspaces_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspaces-save",
+          "markdownDescription": "Enables the workspaces_save command without any pre-configured scope."
         },
         {
           "description": "Denies the accounts_cancel command without any pre-configured scope.",
@@ -1407,6 +1497,12 @@
           "markdownDescription": "Denies the iris_install_ollama command without any pre-configured scope."
         },
         {
+          "description": "Denies the iris_journal command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-iris-journal",
+          "markdownDescription": "Denies the iris_journal command without any pre-configured scope."
+        },
+        {
           "description": "Denies the iris_memories command without any pre-configured scope.",
           "type": "string",
           "const": "deny-iris-memories",
@@ -1617,6 +1713,12 @@
           "markdownDescription": "Denies the onboarding_set command without any pre-configured scope."
         },
         {
+          "description": "Denies the palette_move_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-palette-move-app",
+          "markdownDescription": "Denies the palette_move_app command without any pre-configured scope."
+        },
+        {
           "description": "Denies the palette_rates command without any pre-configured scope.",
           "type": "string",
           "const": "deny-palette-rates",
@@ -1665,6 +1767,12 @@
           "markdownDescription": "Denies the pc_batteries command without any pre-configured scope."
         },
         {
+          "description": "Denies the pc_open_setting command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-open-setting",
+          "markdownDescription": "Denies the pc_open_setting command without any pre-configured scope."
+        },
+        {
           "description": "Denies the pc_outputs command without any pre-configured scope.",
           "type": "string",
           "const": "deny-pc-outputs",
@@ -1689,6 +1797,12 @@
           "markdownDescription": "Denies the pc_set_bluetooth command without any pre-configured scope."
         },
         {
+          "description": "Denies the pc_set_default_output command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-set-default-output",
+          "markdownDescription": "Denies the pc_set_default_output command without any pre-configured scope."
+        },
+        {
           "description": "Denies the pc_set_mute command without any pre-configured scope.",
           "type": "string",
           "const": "deny-pc-set-mute",
@@ -1705,6 +1819,12 @@
           "type": "string",
           "const": "deny-pc-set-volume",
           "markdownDescription": "Denies the pc_set_volume command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_set_wifi command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-set-wifi",
+          "markdownDescription": "Denies the pc_set_wifi command without any pre-configured scope."
         },
         {
           "description": "Denies the pc_sound command without any pre-configured scope.",
@@ -1845,6 +1965,12 @@
           "markdownDescription": "Denies the search_open command without any pre-configured scope."
         },
         {
+          "description": "Denies the search_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-preview",
+          "markdownDescription": "Denies the search_preview command without any pre-configured scope."
+        },
+        {
           "description": "Denies the search_query command without any pre-configured scope.",
           "type": "string",
           "const": "deny-search-query",
@@ -1879,6 +2005,30 @@
           "type": "string",
           "const": "deny-sites-set",
           "markdownDescription": "Denies the sites_set command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the taskbar_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-taskbar-close",
+          "markdownDescription": "Denies the taskbar_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the taskbar_focus command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-taskbar-focus",
+          "markdownDescription": "Denies the taskbar_focus command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the taskbar_icon command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-taskbar-icon",
+          "markdownDescription": "Denies the taskbar_icon command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the taskbar_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-taskbar-list",
+          "markdownDescription": "Denies the taskbar_list command without any pre-configured scope."
         },
         {
           "description": "Denies the timers_cancel command without any pre-configured scope.",
@@ -2035,6 +2185,36 @@
           "type": "string",
           "const": "deny-weather-get",
           "markdownDescription": "Denies the weather_get command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspaces_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspaces-delete",
+          "markdownDescription": "Denies the workspaces_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspaces_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspaces-list",
+          "markdownDescription": "Denies the workspaces_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspaces_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspaces-rename",
+          "markdownDescription": "Denies the workspaces_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspaces_restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspaces-restore",
+          "markdownDescription": "Denies the workspaces_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspaces_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspaces-save",
+          "markdownDescription": "Denies the workspaces_save command without any pre-configured scope."
         },
         {
           "description": "This permission set configures if your\napplication can enable or disable auto\nstarting the application on boot.\n\n#### Granted Permissions\n\nIt allows all to check, enable and\ndisable the automatic start on boot.\n\n\n#### This default permission set includes:\n\n- `allow-enable`\n- `allow-disable`\n- `allow-is-enabled`",

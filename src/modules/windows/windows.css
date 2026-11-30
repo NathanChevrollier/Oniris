@@ -1,0 +1,45 @@
+/* Fenêtres ouvertes : bande de verre sous l'en-tête, icônes groupées par application, espaces de travail à droite. */
+.wd{display:flex;align-items:center;gap:10px;min-height:46px;padding:5px 8px 5px 10px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+.wd-apps{display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;padding:2px}
+.wd-apps::-webkit-scrollbar{display:none}
+.wd-none{font-size:12px;color:var(--txt3);padding-left:4px}
+.wd-item{position:relative;display:inline-flex;flex:none}
+.wd-app{position:relative;display:grid;place-items:center;width:38px;height:36px;border-radius:11px;border:1px solid transparent;background:none;color:var(--txt2);cursor:pointer;
+  transition:background .2s,border-color .2s,transform .2s var(--ease)}
+.wd-app img{display:block;transition:opacity .2s}
+.wd-app:hover{background:var(--card-h);border-color:var(--line);transform:translateY(-1px)}
+.wd-app:focus-visible,.wd-btn:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+/* Fenêtre au premier plan : fond teinté et trait d'accent sous l'icône. */
+.wd-app.on{background:color-mix(in srgb,var(--acc) 14%,transparent);border-color:color-mix(in srgb,var(--acc) 38%,transparent)}
+.wd-app.on::after{content:"";position:absolute;left:11px;right:11px;bottom:2px;height:2px;border-radius:2px;background:var(--acc)}
+.wd-app.min img,.wd-app.min svg{opacity:.5}
+.wd-app b{position:absolute;top:-3px;right:-2px;min-width:15px;height:15px;padding:0 4px;border-radius:999px;font-size:9.5px;font-weight:600;line-height:15px;text-align:center;
+  background:rgba(255,255,255,.16);color:var(--txt);border:1px solid var(--line2)}
+.wd-btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.045);
+  color:var(--txt2);font:500 12px var(--font);cursor:pointer;transition:background .2s,color .2s,border-color .2s}
+.wd-btn:hover,.wd-btn.on{color:var(--txt);background:var(--card-h);border-color:var(--line2)}
+
+.wd-menu{position:absolute;z-index:30;top:calc(100% + 8px);left:0;min-width:230px;max-width:340px;padding:4px;border-radius:14px;border:1px solid var(--line2);
+  background:rgba(24,24,32,.92);backdrop-filter:blur(24px) saturate(180%);box-shadow:0 18px 50px rgba(0,0,0,.5);display:grid;gap:1px}
+.wd-ws .wd-menu{left:auto;right:0}
+.wd-wide{width:340px}
+.wd-row{display:flex;align-items:center;gap:2px;border-radius:9px}
+.wd-row.on{background:color-mix(in srgb,var(--acc) 12%,transparent)}
+.wd-row>button:first-child{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;padding:7px 10px;border:0;border-radius:9px;background:none;color:var(--txt);
+  font:12.5px var(--font);text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wd-row>button:first-child small{margin-left:auto;font-size:10.5px;color:var(--txt3);flex:none}
+.wd-row>button:first-child:hover:not(:disabled),.wd-row>button:first-child:focus-visible{background:rgba(255,255,255,.08);outline:0}
+.wd-go svg{flex:none;color:var(--acc)}
+.wd-go span{overflow:hidden;text-overflow:ellipsis}
+.wd-x{display:grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border:0;border-radius:8px;background:none;color:var(--txt3);font:11px var(--font);cursor:pointer}
+.wd-x:hover,.wd-x:focus-visible{background:rgba(255,255,255,.1);color:var(--txt);outline:0}
+.wd-danger{color:#ff6b6b}
+.wd-empty{padding:8px 10px;font-size:12px;color:var(--txt2);line-height:1.4}
+.wd-edit,.wd-save{display:flex;align-items:center;gap:4px;padding:2px}
+.wd-save{margin-top:3px;padding-top:6px;border-top:1px solid var(--line)}
+.wd-edit input,.wd-save input{flex:1 1 auto;min-width:0;height:30px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--txt);font:12.5px var(--font)}
+.wd-edit input:focus-visible,.wd-save input:focus-visible{outline:2px solid var(--acc);outline-offset:0}
+.wd-save button{height:30px;padding:0 12px;border-radius:9px;border:1px solid color-mix(in srgb,var(--acc) 45%,transparent);background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--txt);font:500 12px var(--font);cursor:pointer}
+.wd-save button:disabled{opacity:.45;cursor:default}
+.wd-note{min-height:16px;padding:2px 10px 4px;font-size:11px;color:var(--txt2)}
+@media (prefers-reduced-motion:reduce){.wd-app{transition:none}.wd-app:hover{transform:none}}

@@ -32,6 +32,7 @@ pub mod tools;
 pub mod update;
 pub mod weather;
 pub mod when;
+pub mod workspaces;
 
 pub use db::{checkpoint, migrate, open_db, Migration, CORE_MIGRATIONS};
 pub use error::CoreError;

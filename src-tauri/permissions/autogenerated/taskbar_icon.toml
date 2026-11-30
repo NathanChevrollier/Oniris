@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-taskbar-icon"
+description = "Enables the taskbar_icon command without any pre-configured scope."
+commands.allow = ["taskbar_icon"]
+
+[[permission]]
+identifier = "deny-taskbar-icon"
+description = "Denies the taskbar_icon command without any pre-configured scope."
+commands.deny = ["taskbar_icon"]

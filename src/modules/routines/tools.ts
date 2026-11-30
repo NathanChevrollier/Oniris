@@ -20,6 +20,7 @@ export const TOOLS: Record<string, { label: string; fields: ArgField[]; confirm?
   "apps.focus": { label: "Mettre une application au premier plan", fields: [app] },
   "apps.close": { label: "Fermer une application", fields: [app], confirm: true },
   "apps.move": { label: "Déplacer une application sur un écran", fields: [app, { key: "screen", title: "Écran", kind: "choice", required: true, choices: screens }, layout] },
+  "workspace.restore": { label: "Restaurer un espace de travail", fields: [{ key: "name", title: "Espace", kind: "text", required: true, placeholder: "Dev" }] },
   "pc.volume": { label: "Régler le son du PC", fields: [{ key: "percent", title: "Volume", kind: "number", min: 0, max: 100 }, { key: "muted", title: "Couper le son", kind: "bool" }] },
   "pc.app_volume": { label: "Régler le son d'une application", fields: [{ key: "app", title: "Application", kind: "text", required: true, placeholder: "Discord" }, { key: "percent", title: "Volume", kind: "number", min: 0, max: 100 }, { key: "muted", title: "Couper le son", kind: "bool" }] },
   "pc.bluetooth": { label: "Activer ou couper le Bluetooth", fields: [{ key: "on", title: "Bluetooth activé", kind: "bool", required: true }] },

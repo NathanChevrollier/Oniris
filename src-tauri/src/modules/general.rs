@@ -4,7 +4,7 @@ use base64::Engine;
 use oniris_core::general::recycle::{restore_from, Recycler};
 use oniris_core::general::shell::{ShellExec, ShellOutput, MAX_OUTPUT};
 use oniris_core::apps::APPS_FOLDER;
-use oniris_core::general::windows::{choose_window, find_app_windows, pick_monitor, target_rect, AppHints, Before, Found, Layout, Monitor, Placement, Rect, WinInfo, WindowControl, POLL_MS, WAIT_MS};
+use oniris_core::general::windows::{choose_window, find_app_windows, monitor_or_last, pick_monitor, target_rect, AppHints, Before, Found, Layout, Monitor, Placement, Rect, Spot, WinInfo, WinState, WindowControl, POLL_MS, WAIT_MS};
 use windows::Win32::Foundation::HWND;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -236,6 +236,23 @@ fn process_info(pid: u32) -> (String, String) {
     }
 }
 
+/// `product_name` mémorisé par exécutable : la liste des fenêtres du panneau est relevée toutes les secondes.
+fn product_cached(exe: &str) -> String {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static CACHE: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+    if let Some(p) = CACHE.lock().ok().and_then(|c| c.get(exe).cloned()) {
+        return p;
+    }
+    let p = product_name(exe);
+    if let Ok(mut c) = CACHE.lock() {
+        if c.len() < 500 {
+            c.insert(exe.to_string(), p.clone());
+        }
+    }
+    p
+}
+
 /// Nom de produit de l'exécutable (sinon sa description), d'après ses informations de version.
 fn product_name(exe: &str) -> String {
     use windows::core::HSTRING;
@@ -289,7 +306,7 @@ fn snapshot() -> Vec<WinInfo> {
     use windows::Win32::Foundation::{LPARAM, RECT};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, WINDOWPLACEMENT, WS_EX_TOOLWINDOW};
     const SHELL: [&str; 4] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"];
     unsafe extern "system" fn push(h: HWND, l: LPARAM) -> BOOL {
         // SAFETY: `l` pointe le Vec ci-dessous, vivant pendant `EnumWindows`.
@@ -303,6 +320,8 @@ fn snapshot() -> Vec<WinInfo> {
         CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
     };
     let me = std::process::id();
+    // SAFETY: simple lecture.
+    let fg = unsafe { GetForegroundWindow() };
     let mut procs: HashMap<u32, (String, String, Option<String>)> = HashMap::new();
     let mut out = vec![];
     for h in all {
@@ -322,17 +341,26 @@ fn snapshot() -> Vec<WinInfo> {
             continue;
         }
         let (mut cloaked, mut r) = (0u32, RECT::default());
+        let mut wp = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         // SAFETY: sorties locales de taille connue.
-        unsafe {
+        let placed = unsafe {
             let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4);
             let _ = GetWindowRect(h, &mut r);
-        }
+            GetWindowPlacement(h, &mut wp).is_ok()
+        };
+        let state = match wp.showCmd {
+            c if placed && c == SW_SHOWMINIMIZED.0 as u32 => WinState::Min,
+            c if placed && c == SW_SHOWMAXIMIZED.0 as u32 => WinState::Max,
+            _ => WinState::Normal,
+        };
+        // Réduite, la fenêtre est hors écran : on garde sa position normale.
+        let r = if state == WinState::Min { wp.rcNormalPosition } else { r };
         let p = procs.entry(pid).or_insert_with(|| {
             let (exe, aumid) = process_info(pid);
             (exe, aumid, None)
         });
         if visible && p.2.is_none() {
-            p.2 = Some(product_name(&p.0));
+            p.2 = Some(product_cached(&p.0));
         }
         let aumid = visible.then(|| window_aumid(h)).flatten().unwrap_or_else(|| p.1.clone());
         out.push(WinInfo {
@@ -345,6 +373,9 @@ fn snapshot() -> Vec<WinInfo> {
             visible,
             cloaked: cloaked != 0,
             area: i64::from((r.right - r.left).max(0)) * i64::from((r.bottom - r.top).max(0)),
+            rect: Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+            state,
+            foreground: h == fg,
         });
     }
     if init {
@@ -471,6 +502,34 @@ fn move_window(h: HWND, p: Placement, keep_focus: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Pose `h` selon `s` sur l'écran `m`, sans prendre le focus (maximisée : `SW_MAXIMIZE` peut l'activer).
+fn apply_spot(h: HWND, m: Monitor, s: &Spot) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE};
+    let t = s.rect(m.work);
+    // SAFETY: appels sur une fenêtre existante (au pire fermée entre-temps : échec sans effet).
+    unsafe {
+        if IsIconic(h).as_bool() || IsZoomed(h).as_bool() {
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        }
+        // Deux fois : en changeant d'écran, la fenêtre peut se redimensionner pour le DPI du nouvel écran.
+        for _ in 0..2 {
+            SetWindowPos(h, None, t.left, t.top, t.right - t.left, t.bottom - t.top, SWP_NOZORDER | SWP_NOACTIVATE).map_err(|e| format!("Windows a refusé de déplacer la fenêtre : {e}"))?;
+        }
+        let _ = match s.state {
+            WinState::Max => ShowWindow(h, SW_MAXIMIZE),
+            WinState::Min => ShowWindow(h, SW_SHOWMINNOACTIVE),
+            WinState::Normal => Default::default(),
+        };
+    }
+    Ok(())
+}
+
+/// Fenêtre de la liste du panneau : l'interface ne peut désigner aucune autre fenêtre.
+fn listed(id: isize) -> Result<HWND, String> {
+    let wins = snapshot();
+    if oniris_core::workspaces::taskbar_windows(&wins).iter().any(|w| w.id == id) { Ok(hwnd(id)) } else { Err("cette fenêtre n'existe plus".into()) }
+}
+
 /// Rend le premier plan à `target`. Windows le refuse à un processus qui n'a pas reçu la dernière entrée : notre
 /// frappe neutre (0xE8, marquée donc ignorée par notre crochet, sans effet dans les applications) lève ce verrou ;
 /// repli : partager un instant la file d'entrée du premier plan actuel.
@@ -500,6 +559,60 @@ fn give_foreground(target: HWND) -> bool {
 }
 
 impl WindowControl for Win32Windows {
+    fn list(&self) -> Vec<WinInfo> {
+        snapshot()
+    }
+    fn monitors(&self) -> Vec<Monitor> {
+        monitors()
+    }
+    fn hints(&self, app_key: &str, title: &str) -> AppHints {
+        hints(app_key, title)
+    }
+    fn activate(&self, id: isize) -> Result<(), String> {
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_RESTORE};
+        let h = listed(id)?;
+        // SAFETY: fenêtre existante (vérifiée à l'instant) ; au pire fermée entre-temps : échec sans effet.
+        unsafe {
+            if IsIconic(h).as_bool() {
+                let _ = ShowWindow(h, SW_RESTORE);
+            }
+        }
+        if give_foreground(h) { Ok(()) } else { Err("Windows a refusé le premier plan".into()) }
+    }
+    fn close_window(&self, id: isize) -> Result<(), String> {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        let h = listed(id)?;
+        // SAFETY: simple message posté ; jamais TerminateProcess.
+        unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) }.map_err(|e| e.to_string())
+    }
+    fn arrange(&self, app_key: &str, title: &str, spots: &[Spot], wait: bool) -> Result<usize, String> {
+        let app = hints(app_key, title);
+        let mut ids = shown_windows(&app);
+        if wait {
+            let start = std::time::Instant::now();
+            while ids.is_empty() {
+                if start.elapsed().as_millis() as u64 >= WAIT_MS {
+                    return Err("sa fenêtre n'est pas apparue à temps".into());
+                }
+                std::thread::sleep(Duration::from_millis(POLL_MS));
+                ids = shown_windows(&app);
+            }
+            // Les applis à plusieurs fenêtres ouvrent les suivantes un instant plus tard.
+            std::thread::sleep(Duration::from_millis(1000));
+            ids = shown_windows(&app);
+        }
+        if ids.is_empty() {
+            return Err("aucune fenêtre ouverte".into());
+        }
+        let ms = monitors();
+        let mut placed = 0;
+        for (h, s) in ids.into_iter().zip(spots) {
+            apply_spot(hwnd(h), monitor_or_last(&ms, s.screen)?, s)?;
+            placed += 1;
+        }
+        Ok(placed)
+    }
     fn before(&self, app_key: &str, title: &str) -> Before {
         Before { windows: shown_windows(&hints(app_key, title)), foreground: foreground_other() }
     }

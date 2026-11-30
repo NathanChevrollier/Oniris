@@ -85,6 +85,20 @@ impl Tool for FilesRun {
     }
 }
 
+/// Lance l'application (clé vérifiée de l'inventaire) et compte l'usage.
+pub fn start(opener: &dyn Opener, inventory: &Inventory, key: &str) -> Result<(), ToolError> {
+    if key.starts_with(super::APPS_FOLDER) {
+        // Application du Store : l'AppID vient de l'inventaire, passé en argument séparé.
+        opener.spawn_detached("explorer.exe", &[key.to_string()], None).map_err(|e| ToolError::Failed(format!("lancement impossible : {e}")))?;
+    } else {
+        opener.open_path(std::path::Path::new(key)); // le .lnk lance sa cible
+    }
+    if let Some(f) = inventory.on_launch.get() {
+        f(key);
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl Tool for AppsLaunch {
     fn spec(&self) -> ToolSpec {
@@ -114,15 +128,7 @@ impl Tool for AppsLaunch {
         } else {
             None
         };
-        if key.starts_with(super::APPS_FOLDER) {
-            // Application du Store : l'AppID vient de l'inventaire (vérifié ci-dessus), passé en argument séparé.
-            self.opener.spawn_detached("explorer.exe", std::slice::from_ref(&key), None).map_err(|e| ToolError::Failed(format!("lancement impossible : {e}")))?;
-        } else {
-            self.opener.open_path(std::path::Path::new(&key)); // le .lnk lance sa cible
-        }
-        if let Some(f) = self.inventory.on_launch.get() {
-            f(&key);
-        }
+        start(self.opener.as_ref(), &self.inventory, &key)?;
         let Some(before) = before else { return Ok(ToolResult { output: json!({"launched": title}), undo: None }) };
         let t = title.clone();
         let placed = blocking(&self.windows, move |w| w.place(&key, &t, place, Some(&before), keep_focus)).await?;

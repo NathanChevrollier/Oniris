@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-taskbar-list"
+description = "Enables the taskbar_list command without any pre-configured scope."
+commands.allow = ["taskbar_list"]
+
+[[permission]]
+identifier = "deny-taskbar-list"
+description = "Denies the taskbar_list command without any pre-configured scope."
+commands.deny = ["taskbar_list"]

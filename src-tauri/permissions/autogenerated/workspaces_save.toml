@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspaces-save"
+description = "Enables the workspaces_save command without any pre-configured scope."
+commands.allow = ["workspaces_save"]
+
+[[permission]]
+identifier = "deny-workspaces-save"
+description = "Denies the workspaces_save command without any pre-configured scope."
+commands.deny = ["workspaces_save"]

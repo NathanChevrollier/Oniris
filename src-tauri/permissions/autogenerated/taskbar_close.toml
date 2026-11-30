@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-taskbar-close"
+description = "Enables the taskbar_close command without any pre-configured scope."
+commands.allow = ["taskbar_close"]
+
+[[permission]]
+identifier = "deny-taskbar-close"
+description = "Denies the taskbar_close command without any pre-configured scope."
+commands.deny = ["taskbar_close"]

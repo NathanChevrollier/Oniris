@@ -20,11 +20,12 @@ const KEY: &str = "routines";
 
 /// Seuls outils permis dans une étape, avec leur libellé (miroir de `src/modules/routines/tools.ts`).
 /// Jamais `files.run`, le shell, les mails ni l'alimentation.
-pub const ALLOWED: [(&str, &str); 20] = [
+pub const ALLOWED: [(&str, &str); 21] = [
     ("apps.launch", "Lancer une application"),
     ("apps.focus", "Mettre une application au premier plan"),
     ("apps.close", "Fermer une application"),
     ("apps.move", "Déplacer une application sur un écran"),
+    ("workspace.restore", "Restaurer un espace de travail"),
     ("pc.volume", "Régler le son du PC"),
     ("pc.app_volume", "Régler le son d'une application"),
     ("pc.bluetooth", "Activer ou couper le Bluetooth"),

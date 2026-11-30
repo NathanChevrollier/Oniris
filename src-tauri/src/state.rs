@@ -202,6 +202,7 @@ pub fn tools(d: ToolDeps) -> Vec<Arc<dyn Tool>> {
     let recycler: Arc<dyn oniris_core::general::recycle::Recycler> = Arc::new(crate::modules::general::ShellRecycler);
     tools.extend(oniris_core::general::files::all(&recycler, work_dirs, oniris_core::general::files::protected_dirs()));
     tools.extend(oniris_core::general::windows::all(&win, &apps));
+    tools.extend(oniris_core::workspaces::tools::all(&db, &win, &apps, &opener));
     let pc: Arc<dyn oniris_core::general::pc::PcControl> = Arc::new(crate::modules::pc::Win32Pc);
     tools.extend(oniris_core::general::pc::all(&pc));
     tools.extend(crate::modules::routines::tools(&db));

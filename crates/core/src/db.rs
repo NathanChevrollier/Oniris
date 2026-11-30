@@ -302,6 +302,16 @@ Migration {
     ) STRICT;
     CREATE INDEX ics_events_start ON ics_events(start_ms);
     ALTER TABLE external_events ADD COLUMN ical_uid TEXT;",
+},
+Migration {
+    version: 21,
+    // Espaces de travail : disposition des fenêtres (JSON : appli, écran, position, état) sous un nom.
+    sql: "CREATE TABLE workspaces (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        windows TEXT NOT NULL,
+        created_ms INTEGER NOT NULL
+    ) STRICT;",
 }];
 
 pub fn open_db(path: &Path) -> Result<Connection, CoreError> {

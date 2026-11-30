@@ -26,6 +26,7 @@ import { CardGrid } from "./CardGrid";
 import { CommandPalette } from "./CommandPalette";
 import { ConfirmQueue } from "./ConfirmQueue";
 import { Handle } from "./Handle";
+import { WindowDock } from "../modules/windows/WindowDock";
 import { applyGlass, glassAlpha, setGlassMeasure, useGlassMeasure, useVoidClick, type GlassMeasure } from "./surface";
 import "../ui/tokens.css";
 import "../ui/glass.css";
@@ -109,6 +110,7 @@ export function Panel() {
           <Header name={settings.user_name} onAccounts={openAccounts} onIris={openIris} onJournal={openJournal} onSettings={openSettings} />
           <IrisReply />
           <Timeline startHour={settings.timeline_start_hour} endHour={settings.timeline_end_hour} items={[...items, ...dots]} />
+          <WindowDock />
           <ConfirmQueue subscribe={onConfirm} resolve={toolIpc.resolve} />
           <CardGrid slots={{ music: <MusicCard onAccounts={openAccounts} onColors={setColors} />, mails: <MailCard onAccounts={openAccounts} />, agenda: <AgendaCard />, projects: <ProjectsCard />, notes: <NotesCard />, clipboard: <ClipboardCard />, vps: <FavoritesCard />, pc: <PcCard />, timer: <TimerCard /> }} />
           <CommandPalette />

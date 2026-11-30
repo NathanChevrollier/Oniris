@@ -15,7 +15,7 @@ pub const POLL_MS: u64 = 150;
 pub const REUSE_AFTER_MS: u64 = 2_000;
 
 /// Rectangle en pixels écran (bords droit et bas exclus).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Rect {
     pub left: i32,
     pub top: i32,
@@ -38,6 +38,60 @@ pub enum Screen {
     Secondary,
     /// Rang 1..n de gauche à droite.
     Number(usize),
+}
+
+/// État d'une fenêtre : normale, maximisée ou réduite.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WinState {
+    #[default]
+    Normal,
+    Max,
+    Min,
+}
+
+/// Où poser une fenêtre : écran (rang 1..n de gauche à droite), position et taille en ‰ de la zone de travail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct Spot {
+    pub screen: usize,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    #[serde(default)]
+    pub state: WinState,
+}
+
+impl Spot {
+    /// Rectangle en pixels dans la zone de travail `work` (taille d'au moins 1 px).
+    pub fn rect(&self, work: Rect) -> Rect {
+        let (ww, wh) = (i64::from(work.right - work.left), i64::from(work.bottom - work.top));
+        let at = |o: i32, v: i32, len: i64| o + (i64::from(v) * len / 1000) as i32;
+        let (left, top) = (at(work.left, self.x, ww), at(work.top, self.y, wh));
+        Rect { left, top, right: left + (i64::from(self.w) * ww / 1000).max(1) as i32, bottom: top + (i64::from(self.h) * wh / 1000).max(1) as i32 }
+    }
+    /// Position relevée de `r` dans la zone de travail `work` (inverse de `rect`).
+    pub fn of(screen: usize, r: Rect, work: Rect, state: WinState) -> Spot {
+        let (ww, wh) = (i64::from((work.right - work.left).max(1)), i64::from((work.bottom - work.top).max(1)));
+        let per = |v: i32, len: i64| (i64::from(v) * 1000 / len) as i32;
+        Spot { screen, x: per(r.left - work.left, ww), y: per(r.top - work.top, wh), w: per(r.right - r.left, ww), h: per(r.bottom - r.top, wh), state }
+    }
+}
+
+/// Rang (1..n, de gauche à droite) de l'écran qui contient le plus de `r` ; 1 si aucun ne le touche.
+pub fn monitor_rank(monitors: &[Monitor], r: Rect) -> usize {
+    let mut sorted = monitors.to_vec();
+    sorted.sort_by_key(|m| (m.area.left, m.area.top));
+    let overlap = |m: &Monitor| {
+        let (w, h) = (r.right.min(m.area.right) - r.left.max(m.area.left), r.bottom.min(m.area.bottom) - r.top.max(m.area.top));
+        i64::from(w.max(0)) * i64::from(h.max(0))
+    };
+    sorted.iter().enumerate().max_by_key(|(i, m)| (overlap(m), std::cmp::Reverse(*i))).map_or(1, |(i, _)| i + 1)
+}
+
+/// Écran de rang `rank`, ou le dernier s'il y en a moins (espace enregistré sur un poste à plus d'écrans).
+pub fn monitor_or_last(monitors: &[Monitor], rank: usize) -> Result<Monitor, String> {
+    pick_monitor(monitors, Screen::Number(rank.clamp(1, monitors.len().max(1))))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +127,30 @@ pub trait WindowControl: Send + Sync {
     /// prend la fenêtre ouverte. La place (si `placement`), puis rend le premier plan à la fenêtre qui l'avait si
     /// `keep_focus`. Bloquant. Rend `false` si Windows a refusé de rendre le premier plan.
     fn place(&self, app_key: &str, title: &str, placement: Option<Placement>, before: Option<&Before>, keep_focus: bool) -> Result<bool, String>;
+    /// Fenêtres ouvertes (hors Oniris, fenêtres d'outil et barre des tâches), dans l'ordre de Z.
+    fn list(&self) -> Vec<WinInfo> {
+        vec![]
+    }
+    fn monitors(&self) -> Vec<Monitor> {
+        vec![]
+    }
+    /// Indices de reconnaissance de l'application (raccourci lu), comme `focus` et `place`.
+    fn hints(&self, app_key: &str, title: &str) -> AppHints {
+        AppHints::from_key(app_key, title)
+    }
+    /// Premier plan à une fenêtre de `list` (restaurée si réduite).
+    fn activate(&self, _id: isize) -> Result<(), String> {
+        Err("non pris en charge".into())
+    }
+    /// `WM_CLOSE` sur une fenêtre de `list`, jamais `TerminateProcess`.
+    fn close_window(&self, _id: isize) -> Result<(), String> {
+        Err("non pris en charge".into())
+    }
+    /// Pose les fenêtres de l'application, dans l'ordre de `find_app_windows`, sans prendre le focus. `wait` : on
+    /// vient de la lancer, on attend sa fenêtre. Rend le nombre de fenêtres posées.
+    fn arrange(&self, _app_key: &str, _title: &str, _spots: &[Spot], _wait: bool) -> Result<usize, String> {
+        Err("non pris en charge".into())
+    }
 }
 
 /// Fenêtre à placer : une nouvelle, sinon (après `REUSE_AFTER_MS`) une déjà ouverte avant le lancement.
@@ -97,6 +175,10 @@ pub struct WinInfo {
     /// Masquée par DWM (autre bureau virtuel, appli suspendue).
     pub cloaked: bool,
     pub area: i64,
+    /// Rectangle à l'écran (réduite : sa position normale) et état.
+    pub rect: Rect,
+    pub state: WinState,
+    pub foreground: bool,
 }
 
 /// Ce qu'on sait de l'application : son nom et, selon sa clé, son AppID, la cible et les arguments du raccourci.
@@ -521,7 +603,7 @@ pub(crate) mod tests {
 
     fn w(id: isize, exe: &str, aumid: &str, title: &str) -> WinInfo {
         let product = file_stem(exe).to_string();
-        WinInfo { id, pid: id as u32, exe: exe.into(), product, aumid: aumid.into(), title: title.into(), visible: true, cloaked: false, area: 1920 * 1080 }
+        WinInfo { id, pid: id as u32, exe: exe.into(), product, aumid: aumid.into(), title: title.into(), visible: true, cloaked: false, area: 1920 * 1080, ..Default::default() }
     }
     const DISCORD: &str = r"C:\Users\u\AppData\Local\Discord\app-1.0.9270\Discord.exe";
     const CANARY: &str = r"C:\Users\u\AppData\Local\DiscordCanary\app-1.0.1\DiscordCanary.exe";

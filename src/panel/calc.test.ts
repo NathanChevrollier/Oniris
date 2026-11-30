@@ -146,3 +146,13 @@ it("non-régression : valeurs seules, dates et textes ne sont pas des calculs", 
   expect(t("50%")).toBe("= 0,5");
   expect(t("15% de 240")).toBe("= 36");
 });
+
+it("grands nombres des jeux : Sx, Sp, UVg…", () => {
+  expect(calc("10sx + 1Sp")).toMatchObject({ title: "= 1,01 Sp", copy: "1,01Sp" });
+  expect(evaluate("1 Qi")).toBe(1e18);
+  expect(evaluate("2 B + 3 T")).toBe(3_002_000_000_000);
+  expect(t("1 UVg * 1000")).toBe("= 1 DVg");
+  expect(t("2,5 Sx / 5")).toBe("= 500 Qi");
+  expect(t("999,99 Qa + 0,01 Qa")).toBe("= 1 Qi");
+  expect(t("3 km + 500 m")).toBe(`= 3,5 km`); // les unités restent
+});

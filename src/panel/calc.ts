@@ -49,6 +49,22 @@ function tokens(s: string): Tok[] | null {
 
 /* Suffixes (casse respectée : « M » million, « m » mètre) et fonctions sûres. */
 const SUFFIX: Record<string, number> = { k: 1e3, K: 1e3, M: 1e6, Md: 1e9, Mds: 1e9, md: 1e9, mds: 1e9, million: 1e6, millions: 1e6, milliard: 1e9, milliards: 1e9 };
+/*
+ * Grands nombres des jeux (échelle courte) : K, M, B, T, Qa, Qi, Sx, Sp, Oc, No, Dc, UDc… Vg, UVg… Ce.
+ * Rang n → 10^(3n+3). Insensibles à la casse dès deux lettres (« 10sx + 1Sp ») ; B et T seuls en majuscule.
+ */
+const GAME_LABELS = ["K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No"];
+{
+  const ones = ["", "U", "D", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No"];
+  const tens = ["Dc", "Vg", "Tg", "Qag", "Qig", "Sxg", "Spg", "Ocg", "Nog"];
+  for (const t of tens) for (const o of ones) GAME_LABELS.push(o + t);
+  GAME_LABELS.push("Ce");
+}
+const GAME = new Map<string, number>(GAME_LABELS.map((l, n) => [l.length > 1 ? l.toLowerCase() : l, 3 * n + 3]));
+GAME.set("qd", 15);
+/** Exposant de 10 d'un suffixe de jeu, `undefined` sinon. */
+const gameExp = (w: string) => GAME.get(w.length > 1 ? w.toLowerCase() : w);
+
 const FUNCS: Record<string, [min: number, max: number, f: (...a: number[]) => number]> = {
   sqrt: [1, 1, Math.sqrt], racine: [1, 1, Math.sqrt], abs: [1, 1, Math.abs],
   round: [1, 2, (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d], arrondi: [1, 2, (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d],
@@ -90,11 +106,12 @@ function pow(a: Q, e: Q): Q {
 }
 
 /** Évalue ; `work` : il y a eu un vrai calcul (opérateur, fonction, suffixe), pas une simple valeur. */
-function run(src: string): { q: Q; work: boolean } | null {
+function run(src: string): { q: Q; work: boolean; game: boolean } | null {
   const tk = tokens(src);
   if (!tk || tk.length === 0) return null;
   let p = 0;
   let work = false;
+  let game = false;
   const peek = () => tk[p];
   const word = (t: Tok | undefined) => (t && t.t !== "num" ? t.v : "");
   const id = () => (peek()?.t === "id" ? word(peek()) : "");
@@ -147,6 +164,13 @@ function run(src: string): { q: Q; work: boolean } | null {
       if (id() && q.dim === null) {
         const f = own(SUFFIX, id());
         if (f) { p++; work = true; const v = q.v * f; q = num(v, q.b !== undefined ? q.b * BigInt(f) : Number.isSafeInteger(v) ? BigInt(v) : undefined); }
+        const e = f ? undefined : gameExp(id());
+        if (e !== undefined) {
+          p++; work = game = true;
+          // Exact jusqu'à 6 décimales tapées (« 2,5 Sx »).
+          const b = q.b !== undefined ? q.b * 10n ** BigInt(e) : BigInt(Math.round(q.v * 1e6)) * 10n ** BigInt(e - 6);
+          q = num(q.v * 10 ** e, b);
+        }
       }
       const u = id() && q.dim === null ? unit(id()) : undefined;
       if (u) { q = { v: q.v * u[1], dim: u[0], u: id().toLowerCase() }; p++; }
@@ -171,7 +195,7 @@ function run(src: string): { q: Q; work: boolean } | null {
 
   try {
     const q = expr();
-    return p === tk.length && (q.b !== undefined || Number.isFinite(q.v)) ? { q, work } : null;
+    return p === tk.length && (q.b !== undefined || Number.isFinite(q.v)) ? { q, work, game } : null;
   } catch { return null; }
 }
 
@@ -202,6 +226,15 @@ function show(q: Q, digits = 12): { text: string; copy: string } {
     return sci(Number(m), Number(e));
   }
   return { text: fmt(q.v, digits), copy: fmt(q.v, digits, false) };
+}
+
+/** « 1,01 Sp » : mantisse à 4 chiffres et plus grand suffixe de jeu sous la valeur ; `null` sous 1 000. */
+function gameNotation(v: number): string | null {
+  if (!Number.isFinite(v) || Math.abs(v) < 1000) return null;
+  let n = Math.min(Math.floor(Math.log10(Math.abs(v)) / 3) - 1, GAME_LABELS.length - 1);
+  let m = Number((v / 10 ** (3 * n + 3)).toPrecision(4));
+  if (Math.abs(m) >= 1000 && n + 1 < GAME_LABELS.length) { n++; m = Number((m / 1000).toPrecision(4)); }
+  return `${fmt(m, 4)} ${GAME_LABELS[n]}`;
 }
 
 /** « 3 h 15 », « 45 min », « 1 h 05 », « 2 min 30 s ». */
@@ -249,6 +282,8 @@ export function calc(text: string): CalcResult | null {
     out = { text: `${n.text} ${m![2]}`, copy: n.copy };
   } else if (r.work) out = format(r.q);
   else return null; // valeur seule : « 42 », « 1 000 000 », « 2h30 »
+  const g = r.game && !target && !r.q.dim ? gameNotation(r.q.v) : null;
+  if (g) return { title: `= ${g}`, subtitle: `${out.text} · Entrée pour copier`, copy: g.replace(/\s/g, "") };
   return { title: `= ${out.text}`, subtitle: `${s} · Entrée pour copier`, copy: out.copy };
 }
 

@@ -454,6 +454,12 @@ pub async fn iris_history(state: tauri::State<'_, AppState>, limit: usize) -> Re
     memory::history(&state.db.lock(), limit.min(500)).map_err(|e| e.to_string())
 }
 
+/// Journal d'IRIS pour la page Diagnostic (lecture seule, 50 entrées au plus).
+#[tauri::command]
+pub async fn iris_journal(state: tauri::State<'_, AppState>, only_failed: bool) -> Result<Vec<oniris_core::iris::journal::JournalRow>, String> {
+    oniris_core::iris::journal::recent(&state.db.lock(), 50, only_failed).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn iris_history_clear(state: tauri::State<'_, AppState>) -> Result<(), String> {
     memory::clear(&state.db.lock()).map_err(|e| e.to_string())?;

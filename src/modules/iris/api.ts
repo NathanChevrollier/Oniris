@@ -47,6 +47,8 @@ export type IrisEvent = { turn: number } & (
   | { type: "error"; kind: IrisErrorKind; message: string; offer_local: boolean; offer_claude: boolean }
 );
 export type HistoryItem = { conversation_id: number; ts_ms: number; role: string; shown_text: string };
+/** Entrée du journal : message (`kind` « message ») ou action d'outil. */
+export type JournalRow = { kind: "message" | "action"; ts_ms: number; label: string; detail: string; status: string | null; result: string | null };
 export type Memory = { id: number; text: string; created_ms: number };
 
 export const irisIpc = {
@@ -55,6 +57,7 @@ export const irisIpc = {
   cancel: (turn: number): Promise<void> => invoke("iris_cancel", { turn }),
   status: (): Promise<IrisStatus> => invoke("iris_status"),
   history: (limit: number): Promise<HistoryItem[]> => invoke("iris_history", { limit }),
+  journal: (onlyFailed: boolean): Promise<JournalRow[]> => invoke("iris_journal", { onlyFailed }),
   historyClear: (): Promise<void> => invoke("iris_history_clear"),
   memories: (): Promise<Memory[]> => invoke("iris_memories"),
   memoryDelete: (id: number): Promise<unknown> => invoke("iris_memory_delete", { id }),

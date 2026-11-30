@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-iris-journal"
+description = "Enables the iris_journal command without any pre-configured scope."
+commands.allow = ["iris_journal"]
+
+[[permission]]
+identifier = "deny-iris-journal"
+description = "Denies the iris_journal command without any pre-configured scope."
+commands.deny = ["iris_journal"]

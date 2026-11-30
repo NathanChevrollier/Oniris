@@ -6,6 +6,7 @@ import { accountsIpc, type AccountView } from "../accounts/api";
 import { irisIpc, type IrisStatus } from "../iris/api";
 import { voiceIpc, type VoiceStatus } from "../voice/api";
 import { Group, useSet } from "./controls";
+import { IrisJournal } from "./IrisJournal";
 import { updateIpc, type UpdateStatus } from "./update";
 import type { SettingsCat } from "./SettingsSheet";
 
@@ -119,6 +120,7 @@ export function Diagnostics({ onAccounts, go }: { onAccounts: () => void; go: (c
     navigator.clipboard.writeText(report(list, inputs?.update?.current ?? null)).then(() => setCopied("Rapport copié."), () => setCopied("Copie impossible."));
   };
   return (
+    <>
     <Group note={copied ? <span role="status">{copied}</span> : "Le rapport ne contient ni clé, ni adresse e-mail, ni chemin de fichier."}>
       {!list ? <div className="set-row"><span className="set-desc" role="status">Vérification…</span></div> : list.map((c) => (
         <div key={c.id} className="set-row diag-row" data-level={c.level}>
@@ -134,5 +136,7 @@ export function Diagnostics({ onAccounts, go }: { onAccounts: () => void; go: (c
         <button type="button" className="acc-btn primary" disabled={!list} onClick={copy}><Copy size={13} />Copier le rapport</button>
       </div>
     </Group>
+    <IrisJournal />
+    </>
   );
 }

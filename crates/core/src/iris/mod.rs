@@ -5,6 +5,7 @@ pub mod briefing;
 pub mod claude;
 pub mod exec;
 pub mod fastpath;
+pub mod journal;
 pub mod memory;
 pub mod ollama;
 pub mod prompt;

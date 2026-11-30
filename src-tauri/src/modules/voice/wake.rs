@@ -173,7 +173,7 @@ impl WakeListener {
         let (press, busy) = self.p.snapshot();
         let hold = if !c.wake {
             Some(State::Off)
-        } else if c.paused || !c.installed || c.fullscreen {
+        } else if c.paused || !c.installed || (c.fullscreen && !c.game_listen) {
             Some(State::Suspended)
         } else if barge_in {
             None
@@ -645,6 +645,15 @@ mod tests {
         h.mic.broken.store(false, Ordering::SeqCst);
         sleep(Duration::from_millis(1100)).await;
         assert_eq!(h.count("listen"), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mode_jeu_a_l_ecoute_ne_suspend_pas_en_plein_ecran() {
+        let h = h(base());
+        h.feed(0.1, 0.4).await;
+        *h.conf.lock() = Conf { fullscreen: true, game_listen: true, ..base() };
+        h.feed(0.1, 0.4).await;
+        assert_eq!(h.count("unlisten"), 0);
     }
 
     #[tokio::test(start_paused = true)]

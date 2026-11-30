@@ -108,6 +108,11 @@ pub struct Settings {
     /// Vérification et téléchargement automatiques des mises à jour.
     pub auto_update: bool,
     pub hide_pill_in_fullscreen: bool,
+    /// Déplace la pilule sur un autre écran quand une appli plein écran occupe le sien (sans effet avec un seul écran).
+    pub move_pill_on_fullscreen: bool,
+    /// Mode jeu : en plein écran, IRIS reste à l'écoute (« listen ») ou se met en veille (« sleep »).
+    pub game_mode: bool,
+    pub game_mode_stance: String,
     /// Veille : la pilule se cache et réapparaît quand le curseur touche le haut de l'écran, au milieu.
     pub pill_sleep: bool,
     /// Le panneau reste ouvert quand on clique ou travaille sur un autre écran que le sien.
@@ -219,6 +224,9 @@ impl Default for Settings {
             autostart: true,
             auto_update: true,
             hide_pill_in_fullscreen: true,
+            move_pill_on_fullscreen: false,
+            game_mode: false,
+            game_mode_stance: "listen".into(),
             pill_sleep: false,
             panel_keep_on_other_screen: false,
             pill_extras: true,
@@ -526,6 +534,10 @@ impl Settings {
         if self.panel_height_pct != 0 && !(40..=100).contains(&self.panel_height_pct) {
             errs.push("hauteur du panneau : automatique ou 40 à 100 %".into());
             self.panel_height_pct = d.panel_height_pct;
+        }
+        if !matches!(self.game_mode_stance.as_str(), "listen" | "sleep") {
+            errs.push("mode jeu : listen ou sleep".into());
+            self.game_mode_stance = d.game_mode_stance.clone();
         }
         if !matches!(self.glass_mode.as_str(), "auto" | "manual") {
             errs.push("verre : auto ou manual".into());
@@ -857,6 +869,7 @@ mod tests {
         let ok = |f: fn(&mut Settings)| { let mut s = Settings::default(); f(&mut s); s.validate().is_ok() };
         assert!(ok(|s| s.panel_height_pct = 0) && ok(|s| s.panel_height_pct = 40) && ok(|s| s.panel_height_pct = 100));
         assert!(!ok(|s| s.panel_height_pct = 39) && !ok(|s| s.panel_height_pct = 101));
+        assert!(ok(|s| s.game_mode_stance = "sleep".into()) && !ok(|s| s.game_mode_stance = "x".into()));
         assert!(ok(|s| s.glass_mode = "auto".into()) && !ok(|s| s.glass_mode = "Auto".into()));
         assert!(ok(|s| s.web_search_engine = "bing".into()) && !ok(|s| s.web_search_engine = "https://evil".into()));
         assert!(ok(|s| s.glass_opacity = 20) && ok(|s| s.glass_opacity = 95) && !ok(|s| s.glass_opacity = 19) && !ok(|s| s.glass_opacity = 96));

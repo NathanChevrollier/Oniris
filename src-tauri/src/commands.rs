@@ -58,12 +58,10 @@ pub fn apply_settings(app: &AppHandle, mut settings: Settings) -> Result<(), Str
     let cfg = HotkeyConfig::of(&settings);
     *state.hotkey.write() = cfg;
     let hide = settings.hide_pill_in_fullscreen;
-    let changed = state.hide_pill_in_fullscreen.swap(hide, Ordering::SeqCst) != hide;
+    state.hide_pill_in_fullscreen.store(hide, Ordering::SeqCst);
     let old = std::mem::replace(&mut *state.settings.write(), settings.clone());
     crate::tray::sync_autostart(app, settings.autostart);
-    if changed {
-        fullscreen::reapply(app);
-    }
+    fullscreen::reapply(app); // pilule et veille d'IRIS du mode jeu
     if old.sites != settings.sites {
         crate::modules::sites::wake(); // sonde tout de suite les nouveaux sites, ou se rendort si la liste est vide
         state.events.changed(oniris_core::events::Topic::Sites);

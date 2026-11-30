@@ -9,7 +9,7 @@ import { VisionSection } from "../screen/VisionSection";
 import { ListChecks } from "lucide-react";
 import { ClipboardSettings } from "../clipboard/ClipboardSettings";
 import { VoiceSection } from "../voice/VoiceSection";
-import { Area, Field, Group, Row, SetCtx, Toggle, useDraft, useSaver, useSet } from "./controls";
+import { Area, Field, Group, Row, Segmented, SetCtx, Toggle, useDraft, useSaver, useSet } from "./controls";
 import { onUpdate, restartText, updateIpc, type UpdateStatus } from "./update";
 import { Appearance } from "./Appearance";
 import { Diagnostics } from "./Diagnostics";
@@ -125,6 +125,9 @@ const CATS: { id: SettingsCat; icon: LucideIcon; title: string; intro: string; p
       <Toggle k="hover_open" label="Ouvrir au survol" desc="Le panneau s'ouvre quand le curseur reste sur la pilule." />
       <Field k="hover_delay_ms" label="Délai de survol" unit="ms" />
       <Toggle k="hide_pill_in_fullscreen" label="Masquer en plein écran" desc="Pendant un jeu ou une vidéo en plein écran." />
+      <Toggle k="move_pill_on_fullscreen" label="Déplacer la pilule quand une appli est en plein écran" desc="Avec plusieurs écrans, la pilule passe sur un autre écran au lieu d'être masquée, puis revient ensuite." />
+      <Toggle k="game_mode" label="Mode jeu automatique" desc="En plein écran, IRIS ne parle plus d'elle-même et se fait discrète ; tout revient à la sortie." />
+      <Segmented k="game_mode_stance" label="Pendant le jeu" desc="Sans effet si le mode jeu est désactivé." options={[["listen", "IRIS reste à l'écoute"], ["sleep", "IRIS se met en veille"]]} />
       <Toggle k="panel_keep_on_other_screen" label="Rester ouvert sur les autres écrans" desc="Le panneau ne se replie pas quand tu cliques ou travailles sur un autre écran. Un clic à côté sur son écran le ferme toujours." />
       <Toggle k="pill_sleep" label="Pilule en veille" desc="Cachée, elle réapparaît quand le curseur touche le haut de l'écran, au milieu." />
       <Toggle k="pill_extras" label="Afficher la musique en cours dans la pilule" desc="Le titre en cours pendant la lecture. Un clic ouvre le panneau." />

@@ -54,8 +54,37 @@ fn apply(win: &WebviewWindow, r: Rect) -> tauri::Result<()> {
     win.set_position(PhysicalPosition::new(r.x, r.y))
 }
 
+/// Dernière taille demandée par la pilule (largeur logique, veille) : pour la replacer sans elle.
+static PILL_LAST: parking_lot::Mutex<(f64, bool)> = parking_lot::Mutex::new((420.0, false));
+
+/// Écran de la pilule et son échelle : le principal, ou un autre pendant un plein écran si l'option le demande.
+fn pill_screen(app: &AppHandle) -> tauri::Result<(Rect, f64)> {
+    let (p, scale) = primary(app)?;
+    if !app.state::<AppState>().settings.read().move_pill_on_fullscreen {
+        return Ok((p, scale));
+    }
+    let mons = app.available_monitors()?;
+    let rect = |m: &tauri::Monitor| Rect { x: m.position().x, y: m.position().y, w: m.size().width, h: m.size().height };
+    let rects: Vec<Rect> = mons.iter().map(rect).collect();
+    let m = geometry::pill_monitor(p, &rects, crate::fullscreen::monitor(), true);
+    let scale = mons.iter().find(|x| rect(x) == m).map_or(scale, |x| x.scale_factor());
+    Ok((m, scale))
+}
+
+/// Plusieurs écrans disponibles : la pilule peut esquiver un plein écran.
+pub fn has_other_screen(app: &AppHandle) -> bool {
+    app.available_monitors().is_ok_and(|m| m.len() > 1)
+}
+
+/// Replace la pilule à sa dernière taille (le plein écran vient de changer d'écran).
+pub fn replace_pill(app: &AppHandle) -> tauri::Result<()> {
+    let (w, asleep) = *PILL_LAST.lock();
+    place_pill(app, w, asleep)
+}
+
 pub fn place_pill(app: &AppHandle, width_logical: f64, asleep: bool) -> tauri::Result<()> {
-    let (m, scale) = primary(app)?;
+    *PILL_LAST.lock() = (width_logical, asleep);
+    let (m, scale) = pill_screen(app)?;
     apply(&window(app, "pill")?, pill_rect(m, scale, width_logical, asleep))
 }
 

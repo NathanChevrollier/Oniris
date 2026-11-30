@@ -43,7 +43,7 @@ pub enum Ui { Phase(VoicePhase, Option<f32>), WakeListening, Toast(String), Open
 
 /// Réglages et état relus à chaque appui.
 #[derive(Debug, Clone, Default)]
-pub struct Conf { pub paused: bool, pub installed: bool, pub fullscreen: bool, pub device: String, pub tts: bool, pub volume: u8, pub user_name: String, pub wake: bool, pub learning: bool, pub follow_up: bool, pub stream: bool }
+pub struct Conf { pub paused: bool, pub installed: bool, pub fullscreen: bool, pub game_listen: bool, pub device: String, pub tts: bool, pub volume: u8, pub user_name: String, pub wake: bool, pub learning: bool, pub follow_up: bool, pub stream: bool }
 
 #[async_trait]
 pub trait Stt: Send + Sync {
@@ -761,6 +761,7 @@ pub fn start(app: &AppHandle) {
             paused: st.voice_paused.load(Ordering::SeqCst),
             installed: installed.lock().get(|| assets::status(&voice_dir(), &s.voice_stt_model).installed),
             fullscreen: crate::fullscreen::active(),
+            game_listen: s.game_mode && s.game_mode_stance == "listen",
             device: s.voice_input_device,
             tts: s.voice_tts,
             volume: s.voice_volume,

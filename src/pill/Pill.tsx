@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Music } from "lucide-react";
+import { Gamepad2, Music } from "lucide-react";
 import { ipc, listen, onPanelState } from "../lib/ipc";
 import { musicIpc, type NowPlaying } from "../modules/music/api";
 import { useSettings } from "../lib/settings";
@@ -146,6 +146,7 @@ export function Pill() {
   const cancelHover = () => clearTimeout(hover.current);
   const voiceBusy = useVoiceBusy(settings.pill_sleep);
   const [near, setNear] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const leave = useRef<ReturnType<typeof setTimeout>>(undefined);
   const width = useRef(0);
   const shrunk = useRef(false);
@@ -166,6 +167,16 @@ export function Pill() {
       if (!p.open) { closedAt.current = Date.now(); cancelHover(); }
     });
     return () => { un.then((f) => f()); cancelHover(); };
+  }, []);
+
+  // Plein écran : la fenêtre peut changer d'écran sous le curseur, qui ne reçoit alors jamais « parti ».
+  useEffect(() => {
+    const un = listen<{ active: boolean }>("oniris://fullscreen", (e) => {
+      setFullscreen(e.payload.active);
+      clearTimeout(leave.current);
+      setNear(false);
+    });
+    return () => { void un.then((f) => f()); };
   }, []);
 
   // La fenêtre suit la largeur du contenu : mesure débouncée, envoyée seulement si elle change.
@@ -205,6 +216,7 @@ export function Pill() {
         <span className="time">{hhmm(now)}</span>
         {settings.pill_extras && <PillExtras />}
         <PillTimer />
+        {settings.game_mode && fullscreen && <Gamepad2 className="pill-game" size={14} aria-label="Mode jeu" />}
         <PillToast />
         <VoiceOrb thinking={thinking} />
       </button>

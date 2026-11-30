@@ -28,6 +28,9 @@ export type Settings = {
   /** Vérification et téléchargement automatiques des mises à jour. */
   auto_update: boolean;
   hide_pill_in_fullscreen: boolean;
+  move_pill_on_fullscreen: boolean;
+  game_mode: boolean;
+  game_mode_stance: "listen" | "sleep";
   pill_sleep: boolean;
   panel_keep_on_other_screen: boolean;
   /** La pilule affiche le titre en cours. */
@@ -126,6 +129,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autostart: true,
   auto_update: true,
   hide_pill_in_fullscreen: true,
+  move_pill_on_fullscreen: false,
+  game_mode: false,
+  game_mode_stance: "listen",
   pill_sleep: false,
   panel_keep_on_other_screen: false,
   pill_extras: true,

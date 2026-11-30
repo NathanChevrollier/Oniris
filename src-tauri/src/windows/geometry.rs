@@ -19,6 +19,15 @@ pub fn contains(r: Rect, (x, y): (i32, i32)) -> bool {
     x >= r.x && y >= r.y && (x as i64) < r.x as i64 + r.w as i64 && (y as i64) < r.y as i64 + r.h as i64
 }
 
+/// Écran de la pilule : le principal, sauf si `dodge` et qu'une appli plein écran l'occupe ; alors le premier
+/// autre écran (le principal si aucun autre). `monitors` contient le principal.
+pub fn pill_monitor(primary: Rect, monitors: &[Rect], fullscreen: Option<Rect>, dodge: bool) -> Rect {
+    match fullscreen {
+        Some(fs) if dodge && fs == primary => monitors.iter().copied().find(|m| *m != primary).unwrap_or(primary),
+        _ => primary,
+    }
+}
+
 pub fn panel_rect(monitor: Rect) -> Rect {
     monitor
 }
@@ -53,6 +62,15 @@ mod tests {
         let m = Rect { x: 0, y: 0, w: 2560, h: 1440 };
         assert!(contains(m, (0, 0)) && contains(m, (2559, 1439)));
         assert!(!contains(m, (2560, 10)) && !contains(m, (-1920, 300)) && !contains(m, (100, 1440)));
+    }
+    #[test]
+    fn pilule_esquive_le_plein_ecran() {
+        let (a, b) = (Rect { x: 0, y: 0, w: 2560, h: 1440 }, Rect { x: 2560, y: 0, w: 1920, h: 1080 });
+        assert_eq!(pill_monitor(a, &[a, b], Some(a), true), b);
+        assert_eq!(pill_monitor(a, &[a, b], Some(a), false), a, "option désactivée");
+        assert_eq!(pill_monitor(a, &[a, b], Some(b), true), a, "plein écran ailleurs");
+        assert_eq!(pill_monitor(a, &[a, b], None, true), a);
+        assert_eq!(pill_monitor(a, &[a], Some(a), true), a, "un seul écran");
     }
     #[test]
     fn panel_couvre_l_ecran() {

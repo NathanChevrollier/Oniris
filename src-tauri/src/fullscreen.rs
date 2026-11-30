@@ -29,6 +29,11 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Une application plein écran est au premier plan.
 pub fn active() -> bool { ACTIVE.load(Ordering::SeqCst) }
+/// Écran de l'appli plein écran (pixels physiques), sinon rien.
+static MONITOR: parking_lot::Mutex<Option<Rect>> = parking_lot::Mutex::new(None);
+pub fn monitor() -> Option<Rect> { *MONITOR.lock() }
+/// Mise en veille d'IRIS faite par le mode jeu (jamais défaite si l'utilisateur l'avait déjà mise en veille).
+static AUTO_PAUSED: AtomicBool = AtomicBool::new(false);
 const FLAGS: u32 = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
 
 thread_local! {
@@ -76,53 +81,60 @@ fn quns_busy() -> bool {
         .is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE)
 }
 
-fn evaluate(hwnd: HWND) -> bool {
+/// Écran de la fenêtre si elle est en plein écran.
+fn evaluate(hwnd: HWND) -> Option<Rect> {
     let mut wr = RECT::default();
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
         if GetWindowRect(hwnd, &mut wr).is_err()
             || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool()
         {
-            return false;
+            return None;
         }
     }
     let (zoomed, caption) = unsafe {
         (IsZoomed(hwnd).as_bool(), GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0)
     };
     let excluded = is_excluded_window(is_shell_class(hwnd), zoomed, caption);
-    is_fullscreen(rect_of(wr), rect_of(mi.rcMonitor), excluded, quns_busy())
+    is_fullscreen(rect_of(wr), rect_of(mi.rcMonitor), excluded, quns_busy()).then(|| rect_of(mi.rcMonitor))
 }
 
-fn apply(active: bool) {
-    if ACTIVE.swap(active, Ordering::SeqCst) == active {
+fn apply(mon: Option<Rect>) {
+    let active = mon.is_some();
+    let moved = std::mem::replace(&mut *MONITOR.lock(), mon) != mon;
+    let changed = ACTIVE.swap(active, Ordering::SeqCst) != active;
+    if !changed && !moved {
         return;
     }
     let Some(app) = APP.get() else { return };
-    let _ = app.emit("oniris://fullscreen", FullscreenState { active });
-    if active {
-        crate::modules::iris::unload_on_fullscreen(app); // une fois par entrée : `swap` ci-dessus filtre les répétitions
+    let _ = app.emit("oniris://fullscreen", FullscreenState { active }); // aussi quand l'écran change : la pilule réinitialise « curseur proche »
+    if changed && active {
+        crate::modules::iris::unload_on_fullscreen(app); // une fois par entrée
         crate::modules::voice::pipeline::unload_on_fullscreen();
     }
-    if let Some(pill) = app.get_webview_window("pill") {
-        if !active {
-            let _ = pill.show();
-        } else if app.state::<AppState>().hide_pill_in_fullscreen.load(Ordering::SeqCst) {
-            let _ = pill.hide();
-        }
-    }
+    reapply(app);
 }
 
-/// Réapplique la visibilité de la pilule selon l'état plein écran courant (après un changement de réglage).
+/// Pilule (visibilité, écran) et veille d'IRIS selon l'état plein écran courant ; aussi après un changement de réglage.
 pub fn reapply(app: &AppHandle) {
-    if !ACTIVE.load(Ordering::SeqCst) {
-        return;
+    let (s, active) = (app.state::<AppState>(), ACTIVE.load(Ordering::SeqCst));
+    let (dodge, game_sleep) = {
+        let st = s.settings.read();
+        (st.move_pill_on_fullscreen && crate::windows::has_other_screen(app), st.game_mode && st.game_mode_stance == "sleep")
+    };
+    // Sous le mode jeu « veille » : IRIS se couche à l'entrée, et ne se réveille que si c'est nous qui l'avions couchée.
+    if active && game_sleep {
+        if !s.voice_paused.load(Ordering::SeqCst) {
+            AUTO_PAUSED.store(true, Ordering::SeqCst);
+            crate::modules::voice::pipeline::set_paused(app, true);
+        }
+    } else if AUTO_PAUSED.swap(false, Ordering::SeqCst) {
+        crate::modules::voice::pipeline::set_paused(app, false);
     }
+    let _ = crate::windows::replace_pill(app); // écran d'origine retrouvé en sortie, ou écran de repli en entrée
     if let Some(pill) = app.get_webview_window("pill") {
-        let _ = if app.state::<AppState>().hide_pill_in_fullscreen.load(Ordering::SeqCst) {
-            pill.hide()
-        } else {
-            pill.show()
-        };
+        let hide = active && s.hide_pill_in_fullscreen.load(Ordering::SeqCst) && !dodge;
+        let _ = if hide { pill.hide() } else { pill.show() };
     }
 }
 

@@ -30,3 +30,5 @@
 .pill-music svg{flex:none;color:var(--acc)}
 .pill-music-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--txt)}
 .pill-music-txt i{font-style:normal;color:var(--txt3)}
+
+.pill-game{flex:none;color:var(--acc);opacity:.75}

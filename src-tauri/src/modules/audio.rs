@@ -3,15 +3,17 @@
 //! partagés dépend de ce qui y a tourné avant (cpal y laisse un STA à vie, WinRT un MTA implicite), et toute
 //! erreur était avalée. Ici l'appartement est connu, les appels sont sérialisés et chaque échec remonte.
 //! Jamais lancé par les tests (R8). Journal : codes d'erreur seulement, ni nom d'appli ni nom de périphérique.
+#![allow(non_snake_case)] // noms COM d'IPolicyConfig
 use oniris_core::general::pc::{AppAudio, Volume};
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::time::Duration;
-use windows::core::{Interface, Result as WinResult, PWSTR};
+use std::ffi::c_void;
+use windows::core::{Interface, Result as WinResult, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, AudioSessionStateActive, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2,
+    eCommunications, eConsole, eMultimedia, eRender, ERole, AudioSessionStateActive, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2,
     IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
@@ -110,11 +112,11 @@ pub fn output_name() -> Option<String> {
 /// régler aussi la sortie physique, le casque, est alors utile).
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Output {
-    id: String,
-    name: String,
+    pub id: String,
+    pub name: String,
     percent: u8,
     muted: bool,
-    default: bool,
+    pub default: bool,
 }
 
 unsafe fn endpoint_of(id: &str) -> WinResult<IAudioEndpointVolume> {
@@ -141,6 +143,40 @@ pub fn outputs() -> Result<Vec<Output>, String> {
             });
         }
         Ok(out)
+    })
+}
+
+/// IPolicyConfig (non documentée mais stable depuis Vista, utilisée par SoundSwitch, EarTrumpet…) :
+/// seule voie pour changer la sortie par défaut. Les méthodes non utilisées gardent leur place dans
+/// la table virtuelle (ordre à ne pas changer).
+#[windows::core::interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+unsafe trait IPolicyConfig: windows::core::IUnknown {
+    unsafe fn GetMixFormat(&self, device: PCWSTR, format: *mut *mut c_void) -> HRESULT;
+    unsafe fn GetDeviceFormat(&self, device: PCWSTR, default: i32, format: *mut *mut c_void) -> HRESULT;
+    unsafe fn ResetDeviceFormat(&self, device: PCWSTR) -> HRESULT;
+    unsafe fn SetDeviceFormat(&self, device: PCWSTR, endpoint: *mut c_void, mix: *mut c_void) -> HRESULT;
+    unsafe fn GetProcessingPeriod(&self, device: PCWSTR, default: i32, period: *mut i64, min: *mut i64) -> HRESULT;
+    unsafe fn SetProcessingPeriod(&self, device: PCWSTR, period: *mut i64) -> HRESULT;
+    unsafe fn GetShareMode(&self, device: PCWSTR, mode: *mut c_void) -> HRESULT;
+    unsafe fn SetShareMode(&self, device: PCWSTR, mode: *mut c_void) -> HRESULT;
+    unsafe fn GetPropertyValue(&self, device: PCWSTR, store: i32, key: *const c_void, value: *mut c_void) -> HRESULT;
+    unsafe fn SetPropertyValue(&self, device: PCWSTR, store: i32, key: *const c_void, value: *mut c_void) -> HRESULT;
+    unsafe fn SetDefaultEndpoint(&self, device: PCWSTR, role: ERole) -> HRESULT;
+    unsafe fn SetEndpointVisibility(&self, device: PCWSTR, visible: i32) -> HRESULT;
+}
+
+/// Définit la sortie par défaut pour les trois rôles (applications, médias, communications).
+pub fn set_default_output(id: &str) -> Result<(), String> {
+    let id = id.to_string();
+    // SAFETY: appels COM sur le fil audio ; `h` vit pendant les appels.
+    run(move || unsafe {
+        endpoint_of(&id)?; // refuse un identifiant disparu avant de toucher à la politique
+        let policy: IPolicyConfig = CoCreateInstance(&windows::core::GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9), None, CLSCTX_ALL)?;
+        let h = windows::core::HSTRING::from(id.as_str());
+        for role in [eConsole, eMultimedia, eCommunications] {
+            policy.SetDefaultEndpoint(PCWSTR(h.as_ptr()), role).ok()?;
+        }
+        Ok(())
     })
 }
 

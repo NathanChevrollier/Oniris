@@ -1,4 +1,4 @@
-//! Outils `pc.*` : son, Bluetooth, batteries, Gestionnaire des tâches (libres) et alimentation (confirmation).
+//! Outils `pc.*` : son, sortie audio, Wi-Fi, Bluetooth, batteries, Gestionnaire des tâches (libres) et alimentation (confirmation).
 //! Le vrai contrôle (Core Audio, WinRT, Win32) vit dans src-tauri.
 use crate::tools::helpers::{bad, failed, low, parse, spec, untrusted};
 use crate::tools::{ConfirmationText, Permission, Risk, Tool, ToolError, ToolResult, ToolSpec};
@@ -50,6 +50,29 @@ pub fn pick_app<'a>(apps: &'a [AppAudio], query: &str) -> Result<&'a AppAudio, S
     }
 }
 
+/// Sortie audio active (casque, enceintes…) ; `default` : celle que Windows utilise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AudioOutput {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+}
+
+/// Sortie visée par un nom libre (« casque ») : nom exact d'abord, sinon un seul nom qui le contient.
+pub fn pick_output<'a>(outs: &'a [AudioOutput], query: &str) -> Result<&'a AudioOutput, String> {
+    let q = crate::when::norm(query);
+    let names = |l: &[&AudioOutput]| l.iter().map(|o| o.name.as_str()).collect::<Vec<_>>().join(", ");
+    if let Some(o) = outs.iter().find(|o| crate::when::norm(&o.name) == q) {
+        return Ok(o);
+    }
+    let hits: Vec<&AudioOutput> = outs.iter().filter(|o| !q.is_empty() && crate::when::norm(&o.name).contains(&q)).collect();
+    match hits.as_slice() {
+        [o] => Ok(o),
+        [] => Err(format!("aucune sortie audio « {query} » (disponibles : {})", names(&outs.iter().collect::<Vec<_>>()))),
+        _ => Err(format!("plusieurs sorties correspondent : {}", names(&hits))),
+    }
+}
+
 /// Batterie d'un périphérique connecté (lue localement : Bluetooth, manettes Xbox).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Battery {
@@ -93,6 +116,13 @@ pub trait PcControl: Send + Sync {
     /// `None` : aucun adaptateur Bluetooth.
     fn bluetooth(&self) -> Result<Option<bool>, String>;
     fn set_bluetooth(&self, on: bool) -> Result<(), String>;
+    /// `None` : aucun adaptateur Wi-Fi.
+    fn wifi(&self) -> Result<Option<bool>, String> { Err("Wi-Fi indisponible".into()) }
+    fn set_wifi(&self, _on: bool) -> Result<(), String> { Err("Wi-Fi indisponible".into()) }
+    /// Sorties audio actives.
+    fn audio_outputs(&self) -> Result<Vec<AudioOutput>, String> { Err("sorties audio indisponibles".into()) }
+    /// Sortie par défaut de Windows (tous les rôles).
+    fn set_default_output(&self, _id: &str) -> Result<(), String> { Err("sorties audio indisponibles".into()) }
     fn task_manager(&self) -> Result<(), String>;
     fn power(&self, action: Power) -> Result<(), String>;
     /// Applications qui ont une session audio ouverte.
@@ -112,6 +142,8 @@ async fn blocking<T: Send + 'static>(pc: &Pc, f: impl FnOnce(&dyn PcControl) -> 
 
 pub struct VolumeTool(pub Pc);
 pub struct BluetoothTool(pub Pc);
+pub struct WifiTool(pub Pc);
+pub struct AudioOutputTool(pub Pc);
 pub struct TaskManagerTool(pub Pc);
 pub struct PowerTool(pub Pc);
 pub struct AppVolumeTool(pub Pc);
@@ -176,6 +208,51 @@ impl Tool for BluetoothTool {
         let OnArgs { on } = parse(a)?;
         blocking(&self.0, move |pc| pc.set_bluetooth(on)).await?;
         Ok(ToolResult { output: json!({"on": on}), undo: None })
+    }
+}
+
+#[async_trait]
+impl Tool for WifiTool {
+    fn spec(&self) -> ToolSpec {
+        spec("pc.wifi", "Active (`on`: true) ou désactive (`on`: false) le Wi-Fi du PC.",
+            json!({"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"]}), Permission::Free)
+    }
+    fn check(&self, a: &Value) -> Result<(), ToolError> { parse::<OnArgs>(a).map(|_| ()) }
+    fn describe(&self, _: &Value) -> ConfirmationText { low("Basculer le Wi-Fi") }
+    async fn run(&self, a: &Value) -> Result<ToolResult, ToolError> {
+        let OnArgs { on } = parse(a)?;
+        blocking(&self.0, move |pc| pc.set_wifi(on)).await?;
+        Ok(ToolResult { output: json!({"on": on}), undo: None })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutputArgs {
+    name: Option<String>,
+}
+
+#[async_trait]
+impl Tool for AudioOutputTool {
+    fn spec(&self) -> ToolSpec {
+        // Noms des périphériques : choisis par leur fabricant, donc contenu non fiable.
+        untrusted(spec("pc.audio_output", "Sortie audio du PC (casque, enceintes…) : avec `name` (« casque »), la choisit comme sortie par défaut ; sans argument, liste les sorties disponibles.",
+            json!({"type":"object","properties":{"name":{"type":"string"}}}), Permission::Free))
+    }
+    fn check(&self, a: &Value) -> Result<(), ToolError> { parse::<OutputArgs>(a).map(|_| ()) }
+    fn describe(&self, _: &Value) -> ConfirmationText { low("Changer la sortie audio") }
+    async fn run(&self, a: &Value) -> Result<ToolResult, ToolError> {
+        let OutputArgs { name } = parse(a)?;
+        let outs = blocking(&self.0, move |pc| {
+            let mut outs = pc.audio_outputs()?;
+            if let Some(q) = name {
+                let id = pick_output(&outs, &q)?.id.clone();
+                pc.set_default_output(&id)?;
+                outs.iter_mut().for_each(|o| o.default = o.id == id);
+            }
+            Ok(outs)
+        }).await?;
+        Ok(ToolResult { output: json!({ "outputs": outs }), undo: None })
     }
 }
 
@@ -279,6 +356,8 @@ pub fn all(pc: &Pc) -> Vec<Arc<dyn Tool>> {
     vec![
         Arc::new(VolumeTool(pc.clone())),
         Arc::new(BluetoothTool(pc.clone())),
+        Arc::new(WifiTool(pc.clone())),
+        Arc::new(AudioOutputTool(pc.clone())),
         Arc::new(TaskManagerTool(pc.clone())),
         Arc::new(PowerTool(pc.clone())),
         Arc::new(AppVolumeTool(pc.clone())),
@@ -299,6 +378,8 @@ mod tests {
         bt: Mutex<bool>,
         log: Mutex<Vec<String>>,
         apps: Mutex<Vec<AppAudio>>,
+        wifi: Mutex<bool>,
+        outs: Mutex<Vec<AudioOutput>>,
     }
     impl PcControl for Fake {
         fn volume(&self) -> Result<Volume, String> { Ok(*self.vol.lock()) }
@@ -306,6 +387,13 @@ mod tests {
         fn set_mute(&self, m: bool) -> Result<(), String> { self.vol.lock().muted = m; Ok(()) }
         fn bluetooth(&self) -> Result<Option<bool>, String> { Ok(Some(*self.bt.lock())) }
         fn set_bluetooth(&self, on: bool) -> Result<(), String> { *self.bt.lock() = on; Ok(()) }
+        fn wifi(&self) -> Result<Option<bool>, String> { Ok(Some(*self.wifi.lock())) }
+        fn set_wifi(&self, on: bool) -> Result<(), String> { *self.wifi.lock() = on; Ok(()) }
+        fn audio_outputs(&self) -> Result<Vec<AudioOutput>, String> { Ok(self.outs.lock().clone()) }
+        fn set_default_output(&self, id: &str) -> Result<(), String> {
+            self.outs.lock().iter_mut().for_each(|o| o.default = o.id == id);
+            Ok(())
+        }
         fn task_manager(&self) -> Result<(), String> { self.log.lock().push("taskmgr".into()); Ok(()) }
         fn power(&self, a: Power) -> Result<(), String> { self.log.lock().push(format!("{a:?}")); Ok(()) }
         fn apps(&self) -> Result<Vec<AppAudio>, String> { Ok(self.apps.lock().clone()) }
@@ -343,10 +431,27 @@ mod tests {
         assert_eq!(low_gamepads(&mut seen, &[xb(5)]).len(), 1, "rechargée puis vide : nouvelle alerte");
     }
 
+    fn out(id: &str, name: &str, default: bool) -> AudioOutput { AudioOutput { id: id.into(), name: name.into(), default } }
+
+    #[tokio::test]
+    async fn wifi_et_sortie_audio() {
+        let (fake, b) = setup();
+        assert!(matches!(b.call(call("pc.wifi", json!({"on": false}))).await, ToolOutcome::Done { .. }));
+        assert!(!*fake.wifi.lock());
+        let ToolOutcome::Done { output, .. } = b.call(call("pc.audio_output", json!({}))).await else { panic!() };
+        assert_eq!(output["outputs"].as_array().unwrap().len(), 3);
+        assert!(matches!(b.call(call("pc.audio_output", json!({"name": "arctis"}))).await, ToolOutcome::Done { .. }));
+        assert_eq!(fake.outs.lock().iter().find(|o| o.default).unwrap().id, "b");
+        for bad in [json!({"name": "casque"}), json!({"name": "hdmi"}), json!({"nom": "x"})] {
+            assert!(matches!(b.call(call("pc.audio_output", bad.clone())).await, ToolOutcome::Failed { .. }), "{bad}");
+        }
+    }
+
     fn app(key: &str, name: &str) -> AppAudio { AppAudio { key: key.into(), name: name.into(), percent: 100, muted: false, active: true } }
 
     fn setup() -> (Arc<Fake>, ToolBroker) {
-        let fake = Arc::new(Fake { vol: Mutex::new(Volume { percent: 50, muted: true }), bt: Mutex::new(false), log: Mutex::default(),
+        let fake = Arc::new(Fake { vol: Mutex::new(Volume { percent: 50, muted: true }), bt: Mutex::new(false), log: Mutex::default(), wifi: Mutex::new(true),
+            outs: Mutex::new(vec![out("a", "Haut-parleurs (Realtek)", true), out("b", "Casque (Arctis Nova Pro)", false), out("c", "Casque (Bluetooth)", false)]),
             apps: Mutex::new(vec![app("discord", "Discord"), app("chrome", "Chrome"), app("msedge", "Msedge"), app("system", "Sons système")]) });
         let pc: Pc = fake.clone();
         (fake, ToolBroker::new(Arc::new(Mutex::new(db())), Arc::new(|| 1_000), all(&pc)).unwrap())

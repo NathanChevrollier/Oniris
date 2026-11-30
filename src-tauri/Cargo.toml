@@ -42,6 +42,8 @@ ignore = "0.4"
 notify = "8"
 dirs = "6"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+# Requise par la macro `windows::core::interface` (IPolicyConfig).
+windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Devices_Bluetooth",
   "Devices_Enumeration",

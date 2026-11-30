@@ -42,3 +42,6 @@
 .qc-bat li{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);
   font-size:11px;color:var(--txt2);font-variant-numeric:tabular-nums;cursor:default}
 .qc-bat li.low{color:var(--yellow);border-color:color-mix(in srgb,var(--yellow) 40%,transparent)}
+/* Sélecteur de sortie audio : coche réservée pour aligner les noms. */
+.qc-menu .qc-chk{display:inline-grid;place-items:center;width:14px;flex:none}
+.qc-menu button[aria-pressed="true"]{color:var(--txt)}

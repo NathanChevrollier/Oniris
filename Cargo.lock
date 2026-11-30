@@ -3494,6 +3494,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

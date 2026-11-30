@@ -1,9 +1,10 @@
-//! Contrôles rapides du PC (son, Bluetooth, alimentation) : appels Windows réels, jamais lancés par les tests (R8).
+//! Contrôles rapides du PC (son, Wi-Fi, Bluetooth, alimentation) : appels Windows réels, jamais lancés par les tests (R8).
 use super::audio;
-use oniris_core::general::pc::{self as core_pc, AppAudio, Battery, PcControl, Power, Volume};
+use oniris_core::general::pc::{self as core_pc, AppAudio, AudioOutput, Battery, PcControl, Power, Volume};
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::path::Path;
+use windows::Devices::Radios::RadioKind;
 
 pub struct Win32Pc;
 
@@ -12,10 +13,27 @@ fn system32(exe: &str) -> std::path::PathBuf {
     Path::new(&root).join("System32").join(exe)
 }
 
-fn bluetooth_radio() -> Result<Option<windows::Devices::Radios::Radio>, String> {
-    use windows::Devices::Radios::{Radio, RadioKind};
-    let radios = Radio::GetRadiosAsync().and_then(|op| op.join()).map_err(|e| format!("Bluetooth : {}", e.message()))?;
-    Ok(radios.into_iter().find(|r| r.Kind().is_ok_and(|k| k == RadioKind::Bluetooth)))
+/// Radio Windows (Bluetooth, Wi-Fi) ; `None` : pas d'adaptateur de ce type.
+fn radio(kind: RadioKind, label: &str) -> Result<Option<windows::Devices::Radios::Radio>, String> {
+    use windows::Devices::Radios::Radio;
+    let radios = Radio::GetRadiosAsync().and_then(|op| op.join()).map_err(|e| format!("{label} : {}", e.message()))?;
+    Ok(radios.into_iter().find(|r| r.Kind().is_ok_and(|k| k == kind)))
+}
+
+fn radio_on(kind: RadioKind, label: &str) -> Result<Option<bool>, String> {
+    use windows::Devices::Radios::RadioState;
+    Ok(radio(kind, label)?.map(|r| r.State().is_ok_and(|s| s == RadioState::On)))
+}
+
+fn set_radio(kind: RadioKind, label: &str, on: bool) -> Result<(), String> {
+    use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioState};
+    let allowed = |s: windows::core::Result<RadioAccessStatus>| match s {
+        Ok(RadioAccessStatus::Allowed) => Ok(()),
+        _ => Err(format!("Windows refuse l'accès au {label} (Paramètres > Confidentialité > Radios).")),
+    };
+    allowed(Radio::RequestAccessAsync().and_then(|op| op.join()))?;
+    let r = radio(kind, label)?.ok_or_else(|| format!("Aucun adaptateur {label} sur ce PC."))?;
+    allowed(r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|op| op.join()))
 }
 
 /// DEVPKEY_Bluetooth_Battery : pourcentage que Windows lit lui-même (profil mains libres, service Batterie BLE).
@@ -90,8 +108,6 @@ fn xinput_batteries() -> Vec<Battery> {
     }).collect()
 }
 
-const BT_DENIED: &str = "Windows refuse l'accès au Bluetooth (Paramètres > Confidentialité > Radios).";
-
 impl PcControl for Win32Pc {
     fn volume(&self) -> Result<Volume, String> { audio::volume() }
     fn set_volume(&self, percent: u8) -> Result<(), String> { audio::set_volume(percent) }
@@ -102,20 +118,14 @@ impl PcControl for Win32Pc {
         let bt = bluetooth_batteries().map_err(|e| format!("batteries : {}", e.message()))?;
         Ok(core_pc::merge_batteries(bt, xinput_batteries()))
     }
-    fn bluetooth(&self) -> Result<Option<bool>, String> {
-        use windows::Devices::Radios::RadioState;
-        Ok(bluetooth_radio()?.map(|r| r.State().is_ok_and(|s| s == RadioState::On)))
+    fn bluetooth(&self) -> Result<Option<bool>, String> { radio_on(RadioKind::Bluetooth, "Bluetooth") }
+    fn set_bluetooth(&self, on: bool) -> Result<(), String> { set_radio(RadioKind::Bluetooth, "Bluetooth", on) }
+    fn wifi(&self) -> Result<Option<bool>, String> { radio_on(RadioKind::WiFi, "Wi-Fi") }
+    fn set_wifi(&self, on: bool) -> Result<(), String> { set_radio(RadioKind::WiFi, "Wi-Fi", on) }
+    fn audio_outputs(&self) -> Result<Vec<AudioOutput>, String> {
+        Ok(audio::outputs()?.into_iter().map(|o| AudioOutput { id: o.id, name: o.name, default: o.default }).collect())
     }
-    fn set_bluetooth(&self, on: bool) -> Result<(), String> {
-        use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioState};
-        let allowed = |s: windows::core::Result<RadioAccessStatus>| match s {
-            Ok(RadioAccessStatus::Allowed) => Ok(()),
-            _ => Err(BT_DENIED.to_string()),
-        };
-        allowed(Radio::RequestAccessAsync().and_then(|op| op.join()))?;
-        let radio = bluetooth_radio()?.ok_or("Aucun adaptateur Bluetooth sur ce PC.")?;
-        allowed(radio.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|op| op.join()))
-    }
+    fn set_default_output(&self, id: &str) -> Result<(), String> { audio::set_default_output(id) }
     fn task_manager(&self) -> Result<(), String> {
         // ShellExecute : Windows gère lui-même l'élévation que demande taskmgr.
         crate::launch::open_path(&system32("Taskmgr.exe"));
@@ -155,6 +165,7 @@ pub struct PcState {
     #[serde(flatten)]
     sound: Sound,
     bluetooth: Option<bool>,
+    wifi: Option<bool>,
 }
 
 static LAST_ERR: Mutex<Option<String>> = Mutex::new(None);
@@ -175,7 +186,7 @@ pub fn pc_sound() -> Sound {
 
 #[tauri::command(async)]
 pub fn pc_state() -> PcState {
-    PcState { sound: pc_sound(), bluetooth: Win32Pc.bluetooth().ok().flatten() }
+    PcState { sound: pc_sound(), bluetooth: Win32Pc.bluetooth().ok().flatten(), wifi: Win32Pc.wifi().ok().flatten() }
 }
 
 /// Régler un niveau rétablit le son, comme le curseur de Windows.
@@ -222,6 +233,29 @@ pub fn pc_set_app(key: String, percent: Option<u8>, muted: Option<bool>) -> Resu
 #[tauri::command(async)]
 pub fn pc_set_bluetooth(on: bool) -> Result<(), String> {
     Win32Pc.set_bluetooth(on)
+}
+
+#[tauri::command(async)]
+pub fn pc_set_wifi(on: bool) -> Result<(), String> {
+    Win32Pc.set_wifi(on)
+}
+
+/// Sortie par défaut de Windows ; la liste (`pc_outputs`) est relue ensuite par l'interface.
+#[tauri::command(async)]
+pub fn pc_set_default_output(id: String) -> Result<(), String> {
+    logged(Win32Pc.set_default_output(&id))
+}
+
+/// Pages de Paramètres sans API fiable (Ne pas déranger, Éclairage nocturne) : liste fermée, pas d'URL libre.
+#[tauri::command(async)]
+pub fn pc_open_setting(page: String) -> Result<(), String> {
+    match page.as_str() {
+        "notifications" | "nightlight" => {
+            crate::launch::open_url(&format!("ms-settings:{page}"));
+            Ok(())
+        }
+        _ => Err("page de Paramètres inconnue".into()),
+    }
 }
 
 #[tauri::command(async)]

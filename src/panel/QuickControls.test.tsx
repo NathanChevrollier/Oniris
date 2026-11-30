@@ -99,3 +99,23 @@ it("batteries : pastilles nom et % seulement s'il y a un périphérique", async 
   expect(await screen.findByRole("listitem", { name: "Manette Xbox 1 : environ 5 %" })).toHaveClass("low");
   expect(screen.getByRole("listitem", { name: "LIFT : 65 %" })).toBeInTheDocument();
 });
+
+it("Wi-Fi basculé, sortie audio choisie, raccourcis vers les Paramètres", async () => {
+  vi.spyOn(pcIpc, "sound").mockResolvedValue({ volume: { percent: 40, muted: false } });
+  vi.spyOn(pcIpc, "state").mockResolvedValue({ volume: { percent: 40, muted: false }, bluetooth: false, wifi: true });
+  vi.spyOn(pcIpc, "outputs").mockResolvedValue([
+    { id: "a", name: "Haut-parleurs", percent: 50, muted: false, default: true },
+    { id: "b", name: "Casque", percent: 50, muted: false, default: false },
+  ]);
+  const wifi = vi.spyOn(pcIpc, "setWifi").mockResolvedValue();
+  const def = vi.spyOn(pcIpc, "setDefaultOutput").mockResolvedValue();
+  const setting = vi.spyOn(pcIpc, "openSetting").mockResolvedValue();
+  render(<QuickControls />);
+  await userEvent.click(await screen.findByRole("button", { name: "Désactiver le Wi-Fi" }));
+  expect(wifi).toHaveBeenCalledWith(false);
+  await userEvent.click(screen.getByRole("button", { name: "Sortie audio" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Casque" }));
+  expect(def).toHaveBeenCalledWith("b");
+  await userEvent.click(screen.getByRole("button", { name: "Éclairage nocturne (Paramètres)" }));
+  expect(setting).toHaveBeenCalledWith("nightlight");
+});

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pc-set-wifi"
+description = "Enables the pc_set_wifi command without any pre-configured scope."
+commands.allow = ["pc_set_wifi"]
+
+[[permission]]
+identifier = "deny-pc-set-wifi"
+description = "Denies the pc_set_wifi command without any pre-configured scope."
+commands.deny = ["pc_set_wifi"]

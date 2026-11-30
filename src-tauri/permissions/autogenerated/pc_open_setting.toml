@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pc-open-setting"
+description = "Enables the pc_open_setting command without any pre-configured scope."
+commands.allow = ["pc_open_setting"]
+
+[[permission]]
+identifier = "deny-pc-open-setting"
+description = "Denies the pc_open_setting command without any pre-configured scope."
+commands.deny = ["pc_open_setting"]

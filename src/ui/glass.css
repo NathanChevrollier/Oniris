@@ -79,3 +79,7 @@
 /* IRIS en veille : sphère atténuée et désaturée, plus aucune animation. */
 .orb[data-state=asleep]{opacity:.38;filter:grayscale(.7);--halo:.8;transition:opacity .4s,filter .4s}
 .orb[data-state=asleep] *{animation:none!important}
+
+/* Popover en portail (ui/Floating) : fixe, au-dessus du panneau, jamais plus large que l'écran. */
+.flt{position:fixed;z-index:1000;box-sizing:border-box;max-width:calc(100vw - 16px);overflow:auto;overscroll-behavior:contain;border-radius:14px;border:1px solid var(--line2);
+  background:rgba(24,24,32,.94);backdrop-filter:blur(24px) saturate(1.4);box-shadow:0 12px 32px rgba(0,0,0,.4);color:var(--txt);font-family:var(--font)}

@@ -303,7 +303,7 @@ export function CommandPalette() {
   /** Les lignes ajoutées (calcul, web) suivent la liste : repliées avec elle. */
   const [shown, setShown] = useState(false);
   const [rates, setRates] = useState<Rates>(null);
-  const { web_search_engine: engine, search_filters: filters } = useSettings();
+  const { web_search_engine: engine, search_filters: filters, show_try: showTry } = useSettings();
   /** Puces cochées, gardées pendant la session du panneau (vidées à sa fermeture) ; sans le réglage, rien ne filtre. */
   const [picked, setPicked] = useState<ChipId[]>([]);
   const chips = filters ? picked : [];
@@ -392,7 +392,7 @@ export function CommandPalette() {
   const armed = useRef<string | null>(null);
   const exec = (a: Action): Promise<unknown> => {
     switch (a.t) {
-      case "volume": return pcIpc.setVolume(a.percent);
+      case "volume": return pcIpc.setVolume(a.percent).then((r) => { void ipc.panelQuickDone().catch(() => {}); return r; });
       case "mute": return pcIpc.setMute(a.muted);
       case "bluetooth": return pcIpc.setBluetooth(a.on);
       case "wifi": return pcIpc.setWifi(a.on);
@@ -636,7 +636,7 @@ export function CommandPalette() {
           })}
         </div>
       )}
-      {!text && !exchanging && (
+      {showTry && !text && !exchanging && (
         <div className="pal-try" role="group" aria-label="Exemples de demandes à IRIS">
           <span>Essaie :</span>
           {SUGGESTIONS.map((t) => <button key={t} type="button" className="iris-chip" onClick={() => ask(t, false)}>{t}</button>)}

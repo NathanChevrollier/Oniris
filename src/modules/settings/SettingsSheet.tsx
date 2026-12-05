@@ -12,6 +12,8 @@ import { VoiceSection } from "../voice/VoiceSection";
 import { Area, Field, Group, Row, Segmented, SetCtx, Toggle, useDraft, useSaver, useSet } from "./controls";
 import { onUpdate, restartText, updateIpc, type UpdateStatus } from "./update";
 import { Appearance } from "./Appearance";
+import { Display } from "./Display";
+import { HeaderItems } from "./HeaderItems";
 import { Diagnostics } from "./Diagnostics";
 import { Choice } from "./controls";
 import { CalendarDays, Stethoscope } from "lucide-react";
@@ -107,13 +109,15 @@ export type SettingsCat = "general" | "pill" | "day" | "agenda" | "iris" | "rout
 type Nav = { onAccounts: () => void; go: (c: SettingsCat) => void };
 
 const CATS: { id: SettingsCat; icon: LucideIcon; title: string; intro: string; pane: (nav: Nav) => ReactNode }[] = [
-  { id: "general", icon: Settings2, title: "Général", intro: "Ton prénom, le démarrage avec Windows et les animations.", pane: () => <>
+  { id: "general", icon: Settings2, title: "Général", intro: "Ton prénom, le démarrage avec Windows, les animations et les tuiles affichées.", pane: () => <>
     <Group title="Toi"><Field k="user_name" label="Prénom" desc="IRIS et l'accueil t'appellent ainsi." /></Group>
     <Group title="Démarrage et affichage">
       <Toggle k="autostart" label="Lancer Oniris au démarrage de Windows" />
       <Toggle k="reduce_motion" label="Réduire les animations" desc="Moins de mouvement dans toute l'app, comme le réglage de Windows." />
     </Group>
     <Appearance />
+    <Display />
+    <HeaderItems />
   </> },
   { id: "pill", icon: Keyboard, title: "Pilule et raccourci", intro: "Comment ouvrir Oniris : au clavier ou en passant sur la pilule en haut de l'écran.", pane: () => <>
     <Group title="Raccourci">
@@ -128,9 +132,15 @@ const CATS: { id: SettingsCat; icon: LucideIcon; title: string; intro: string; p
       <Toggle k="move_pill_on_fullscreen" label="Déplacer la pilule quand une appli est en plein écran" desc="Avec plusieurs écrans, la pilule passe sur un autre écran au lieu d'être masquée, puis revient ensuite." />
       <Toggle k="game_mode" label="Mode jeu automatique" desc="En plein écran, IRIS ne parle plus d'elle-même et se fait discrète ; tout revient à la sortie." />
       <Segmented k="game_mode_stance" label="Pendant le jeu" desc="Sans effet si le mode jeu est désactivé." options={[["listen", "IRIS reste à l'écoute"], ["sleep", "IRIS se met en veille"]]} />
-      <Toggle k="panel_keep_on_other_screen" label="Rester ouvert sur les autres écrans" desc="Le panneau ne se replie pas quand tu cliques ou travailles sur un autre écran. Un clic à côté sur son écran le ferme toujours." />
       <Toggle k="pill_sleep" label="Pilule en veille" desc="Cachée, elle réapparaît quand le curseur touche le haut de l'écran, au milieu." />
       <Toggle k="pill_extras" label="Afficher la musique en cours dans la pilule" desc="Le titre en cours pendant la lecture. Un clic ouvre le panneau." />
+    </Group>
+    <Group title="Fermeture du panneau" note="La punaise « Garder ouvert » l'emporte sur tout. Échap, le raccourci et la poignée ferment toujours.">
+      <Toggle k="panel_close_blur" label="Se replier au clic ailleurs sur l'écran d'Oniris" desc="Clic ou focus sur une autre fenêtre du même écran." />
+      <Toggle k="panel_close_other_screen" label="Se replier au clic ou à l'action sur un autre écran" desc="Désactivé, le panneau reste ouvert quand tu travailles sur un autre écran." />
+      <Toggle k="panel_close_launch" label="Se replier après le lancement d'une appli, d'un fichier ou d'un site" desc="Depuis la barre de recherche, les favoris ou les projets." />
+      <Toggle k="panel_close_quick" label="Se replier après une commande directe ou un contrôle rapide" desc="Volume, Bluetooth, Wi-Fi, déplacement d'une fenêtre…" />
+      <Toggle k="panel_close_iris" label="Se replier quand IRIS lance une appli ou déplace une fenêtre" />
     </Group>
   </> },
   { id: "day", icon: Sun, title: "Journée", intro: "La frise du jour, le minuteur, la météo et la relève des mails.", pane: () => <>

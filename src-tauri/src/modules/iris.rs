@@ -344,7 +344,15 @@ async fn run_turn(app: &AppHandle, turn: u32, text: String, force_claude: bool, 
     let claude_system = prompt::system(&s.iris_personality, &s.user_name, at, &memories, Brain::Claude) + oral;
     let agent = Agent { local, claude, model: s.iris_local_model.clone(), keep_alive_min: s.iris_unload_minutes, claude_auto: s.iris_claude_auto };
     let emitter = app.clone();
+    let launched = Arc::new(AtomicBool::new(false));
+    let l = launched.clone();
     let emit = move |kind: IrisEventKind| {
+        if let IrisEventKind::ToolUsed { tool } = &kind {
+            // IRIS ouvre ou place une fenêtre : le panneau pourra se replier à la fin du tour.
+            if matches!(oniris_core::iris::exec::unwire(tool).as_str(), "apps.launch" | "apps.move" | "files.open" | "files.run" | "favorites.open") {
+                l.store(true, Ordering::SeqCst);
+            }
+        }
         if let Some(tap) = &voice {
             tap(&kind);
         }
@@ -355,6 +363,9 @@ async fn run_turn(app: &AppHandle, turn: u32, text: String, force_claude: bool, 
     let (end, pending, first_tool) = play(&agent, TurnInput { text: text.clone(), force_claude, local_only }, exec, PromptCtx { system, claude_system, history }, emit).await;
     on_abort.disarm();
     unload_if_fullscreen(app).await;
+    if launched.load(Ordering::SeqCst) && !pending {
+        crate::windows::close_if(app, oniris_core::panel_close::CloseEvent::Iris);
+    }
     let shown: String = end.shown.iter().map(|s| match s { Segment::Text { text } | Segment::Untrusted { text, .. } => text.as_str() }).collect();
     {
         let c = st.db.lock();

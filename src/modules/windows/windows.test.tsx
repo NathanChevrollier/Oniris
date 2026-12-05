@@ -62,3 +62,15 @@ it("espaces : restaurer, enregistrer et supprimer avec confirmation", async () =
   await userEvent.click(screen.getByRole("button", { name: "Confirmer la suppression de Dev" }));
   await waitFor(() => expect(workspacesIpc.remove).toHaveBeenCalledWith(7));
 });
+
+it("la popup d'une appli est rendue hors de la bande (portail) et se ferme sur Échap", async () => {
+  const { container } = render(<WindowDock />);
+  const chrome = await screen.findByRole("button", { name: /Chrome · 2 fenêtres/ });
+  await userEvent.click(chrome);
+  const menu = screen.getByRole("menu", { name: "Chrome" });
+  expect(container.contains(menu)).toBe(false);
+  expect(menu.parentElement).toBe(document.body);
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(chrome).toHaveFocus();
+});

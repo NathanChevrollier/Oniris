@@ -3,6 +3,7 @@ import { MoreHorizontal, Plus, Star } from "lucide-react";
 import { Card } from "../../ui/Card";
 import { Empty } from "../../ui/Empty";
 import { useTopic } from "../../lib/data";
+import { useSettings } from "../../lib/settings";
 import { useToolAction } from "../../lib/toolAction";
 import { favoritesIpc, type Favorite } from "./api";
 import { DARK, LIGHT, hsl } from "./contrast";
@@ -35,6 +36,7 @@ const move = <T,>(a: T[], from: number, to: number) => { const b = [...a]; b.spl
 type Drag = { id: number; x: number; y: number; active: boolean; timer: number; over: number | null; el: HTMLElement; pid: number };
 
 export function FavoritesCard() {
+  const hiddenSites = useSettings().hidden_cards.includes("sites");
   const { data, reload } = useTopic<Favorite[]>("favorites", favoritesIpc.list, NONE);
   const [local, setLocal] = useState<Favorite[] | null>(null); // ordre optimiste jusqu'au prochain rechargement
   useEffect(() => setLocal(null), [data]);
@@ -197,7 +199,7 @@ export function FavoritesCard() {
 
   return (
     <Card title="VPS et favoris" span={3} delay={0.3}>
-      <SitesSection />
+      {!hiddenSites && <SitesSection />}
       <div ref={root}>
         {list.length === 0 && (
           <>

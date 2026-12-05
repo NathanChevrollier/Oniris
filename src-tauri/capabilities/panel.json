@@ -158,6 +158,7 @@
     "allow-voice-set-paused",
     "allow-voice-is-paused",
     "allow-panel-pin",
+    "allow-panel-quick-done",
     "allow-voice-azure-key-set",
     "allow-voice-azure-key-status",
     "allow-voice-azure-key-clear",

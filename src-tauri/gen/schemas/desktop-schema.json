@@ -729,6 +729,12 @@
           "markdownDescription": "Enables the panel_pin command without any pre-configured scope."
         },
         {
+          "description": "Enables the panel_quick_done command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-panel-quick-done",
+          "markdownDescription": "Enables the panel_quick_done command without any pre-configured scope."
+        },
+        {
           "description": "Enables the panel_toggle command without any pre-configured scope.",
           "type": "string",
           "const": "allow-panel-toggle",
@@ -1747,6 +1753,12 @@
           "type": "string",
           "const": "deny-panel-pin",
           "markdownDescription": "Denies the panel_pin command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the panel_quick_done command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-panel-quick-done",
+          "markdownDescription": "Denies the panel_quick_done command without any pre-configured scope."
         },
         {
           "description": "Denies the panel_toggle command without any pre-configured scope.",

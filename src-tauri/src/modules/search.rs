@@ -3,6 +3,7 @@
 use crate::commands::dispatch_as_user;
 use crate::modules::indexer::Indexer;
 use crate::state::AppState;
+use oniris_core::panel_close::CloseEvent;
 use oniris_core::apps::Inventory;
 use oniris_core::launch::is_executable;
 use oniris_core::search::{self, FileIndex, Hit, Item, ItemKind, UsageMap};
@@ -252,7 +253,7 @@ pub async fn search_open(app: AppHandle, kind: String, key: String) -> Result<Op
         record_use(&app, kind, &key);
     }
     if opened == Opened::Done {
-        crate::windows::close_panel(&app).map_err(|e| e.to_string())?;
+        crate::windows::close_if(&app, CloseEvent::Launch);
     }
     Ok(opened)
 }

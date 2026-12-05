@@ -2,6 +2,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { it, expect, vi, afterEach, beforeEach } from "vitest";
 import { pcIpc, QuickControls } from "./QuickControls";
+import { HEADER_IDS, orderHeader } from "../lib/settings";
 import { usePanelStore } from "./store";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -36,15 +37,15 @@ it("volume, muet et Bluetooth relus puis envoyés", async () => {
   expect(slider).toHaveProperty("value", "40");
   fireEvent.change(slider, { target: { value: "30" } });
   expect(vol).toHaveBeenCalledWith(30);
-  await userEvent.click(screen.getByRole("button", { name: "Couper le son" }));
+  await userEvent.click(screen.getByRole("button", { name: "Son : activé" }));
   expect(mute).toHaveBeenCalledWith(true);
-  await userEvent.click(screen.getByRole("button", { name: "Activer le Bluetooth" }));
+  await userEvent.click(screen.getByRole("button", { name: "Bluetooth : désactivé" }));
   expect(bt).toHaveBeenCalledWith(true);
 });
 
 it("sans adaptateur, le Bluetooth est désactivé", async () => {
   setup(null);
-  expect(await screen.findByRole("button", { name: "Bluetooth indisponible" })).toHaveProperty("disabled", true);
+  expect(await screen.findByRole("button", { name: "Bluetooth : indisponible" })).toHaveProperty("disabled", true);
 });
 
 it("son indisponible : raison au survol ; molette ±2 % sur le curseur", async () => {
@@ -111,11 +112,19 @@ it("Wi-Fi basculé, sortie audio choisie, raccourcis vers les Paramètres", asyn
   const def = vi.spyOn(pcIpc, "setDefaultOutput").mockResolvedValue();
   const setting = vi.spyOn(pcIpc, "openSetting").mockResolvedValue();
   render(<QuickControls />);
-  await userEvent.click(await screen.findByRole("button", { name: "Désactiver le Wi-Fi" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Wi-Fi : activé" }));
   expect(wifi).toHaveBeenCalledWith(false);
   await userEvent.click(screen.getByRole("button", { name: "Sortie audio" }));
   await userEvent.click(await screen.findByRole("button", { name: "Casque" }));
   expect(def).toHaveBeenCalledWith("b");
   await userEvent.click(screen.getByRole("button", { name: "Éclairage nocturne (Paramètres)" }));
   expect(setting).toHaveBeenCalledWith("nightlight");
+});
+
+it("ordre et visibilité des icônes viennent des réglages", () => {
+  const ids = ["power", "wifi", "bluetooth", "zzz", "wifi"];
+  const o = orderHeader(ids.map((id) => ({ id, visible: id !== "bluetooth" })));
+  expect(o.map((i) => i.id).slice(0, 3)).toEqual(["power", "wifi", "bluetooth"]); // inconnu et doublon retirés
+  expect(o).toHaveLength(HEADER_IDS.length); // manquants ajoutés
+  expect(o.find((i) => i.id === "sound")?.visible).toBe(true);
 });

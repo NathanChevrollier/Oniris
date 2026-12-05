@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { AppWindow, Check, LayoutGrid, Pencil, Play, Trash2, X } from "lucide-react";
+import { Floating } from "../../ui/Floating";
 import { usePanelStore } from "../../panel/store";
 import { useAppIcon, windowsIpc, workspacesIpc, type AppGroup, type GroupWin, type Workspace } from "./api";
 import "./windows.css";
@@ -41,16 +42,16 @@ function Icon({ k }: { k: string }) {
 
 function AppButton({ group }: { group: AppGroup }) {
   const [menu, setMenu] = useState(false);
+  const [btn, setBtn] = useState<HTMLButtonElement | null>(null);
   const { windows: ws } = group;
   const active = ws.some((w) => w.foreground);
   const first = ws[0];
   const fire = (p: Promise<void>) => void p.catch((e) => console.warn("[oniris] fenêtre", message(e)));
   const title = ws.length === 1 ? first.title : `${group.name} · ${ws.length} fenêtres`;
-  // Plusieurs fenêtres : le menu en liste les titres ; fermé dès qu'il perd le focus ou sur Échap.
+  // Plusieurs fenêtres : le menu (en portail) en liste les titres ; fermé sur Échap, clic ou focus extérieur.
   return (
-    <span className="wd-item" onBlur={(e) => { if (menu && !e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(false); }}
-      onKeyDown={(e) => { if (menu && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setMenu(false); } }}>
-      <button type="button" className={`wd-app${active ? " on" : ""}${ws.every((w) => w.state === "min") ? " min" : ""}`} title={title} aria-label={title}
+    <span className="wd-item">
+      <button type="button" ref={setBtn} className={`wd-app${active ? " on" : ""}${ws.every((w) => w.state === "min") ? " min" : ""}`} title={title} aria-label={title}
         aria-haspopup={ws.length > 1 ? "menu" : undefined} aria-expanded={ws.length > 1 ? menu : undefined}
         onClick={() => (ws.length > 1 ? setMenu(!menu) : fire(windowsIpc.focus(first.id)))}
         {...middle(() => { if (ws.length === 1) fire(windowsIpc.close(first.id)); })}>
@@ -58,9 +59,9 @@ function AppButton({ group }: { group: AppGroup }) {
         {ws.length > 1 && <b>{ws.length}</b>}
       </button>
       {menu && (
-        <div className="wd-menu" role="menu" aria-label={group.name}>
+        <Floating anchor={btn} onClose={() => setMenu(false)} className="wd-menu" role="menu" aria-label={group.name}>
           {ws.map((w) => <WinRow key={w.id} w={w} onPick={() => { setMenu(false); fire(windowsIpc.focus(w.id)); }} onClose={() => fire(windowsIpc.close(w.id))} />)}
-        </div>
+        </Floating>
       )}
     </span>
   );
@@ -78,6 +79,7 @@ function WinRow({ w, onPick, onClose }: { w: GroupWin; onPick: () => void; onClo
 /** Espaces de travail : enregistrer la disposition actuelle, restaurer, renommer, supprimer. */
 function Workspaces() {
   const [menu, setMenu] = useState(false);
+  const [btn, setBtn] = useState<HTMLButtonElement | null>(null);
   const [list, setList] = useState<Workspace[]>([]);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
@@ -95,14 +97,12 @@ function Workspaces() {
   };
   const save = () => { const n = name.trim(); if (n) void run(() => workspacesIpc.save(n).then(() => setName("")), () => `« ${n} » enregistré`); };
   return (
-    <span className="wd-item wd-ws"
-      onBlur={(e) => { if (menu && !busy && !e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(false); }}
-      onKeyDown={(e) => { if (menu && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setMenu(false); } }}>
-      <button type="button" className={`wd-btn${menu ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={menu} title="Espaces de travail" onClick={() => setMenu(!menu)}>
+    <span className="wd-item wd-ws">
+      <button type="button" ref={setBtn} className={`wd-btn${menu ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={menu} aria-label="Espaces" title="Espaces de travail" onClick={() => setMenu(!menu)}>
         <LayoutGrid size={14} aria-hidden /><span>Espaces</span>
       </button>
       {menu && (
-        <div className="wd-menu wd-wide" role="dialog" aria-label="Espaces de travail">
+        <Floating anchor={btn} align="end" onClose={() => { if (!busy) setMenu(false); }} className="wd-menu wd-wide" role="dialog" aria-label="Espaces de travail">
           {list.length === 0 && <p className="wd-empty">Aucun espace. Dispose tes fenêtres, puis enregistre-les sous un nom.</p>}
           {list.map((w) => edit?.id === w.id ? (
             <form key={w.id} className="wd-edit" onSubmit={(e) => { e.preventDefault(); void run(() => workspacesIpc.rename(w.id, edit.name).then(() => setEdit(null))); }}>
@@ -127,7 +127,7 @@ function Workspaces() {
             <button type="submit" disabled={busy || !name.trim()}>Enregistrer</button>
           </form>
           <p className="wd-note" role="status" aria-live="polite">{busy ? "En cours…" : note}</p>
-        </div>
+        </Floating>
       )}
     </span>
   );

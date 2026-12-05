@@ -37,7 +37,7 @@ export function IrisStatusLine({ onFix }: { onFix?: () => void }) {
 }
 
 /** Échange avec IRIS ; le briefing reprend la place sans échange (au bout de 2 min d'inactivité ou sur « × »). */
-export function IrisReply() {
+export function IrisReply({ showBriefing = true }: { showBriefing?: boolean }) {
   const user = useIris((s) => s.user);
   const state = useIris((s) => s.state);
   const segments = useIris((s) => s.segments);
@@ -56,7 +56,7 @@ export function IrisReply() {
     return () => clearTimeout(t);
   }, [user, state]);
 
-  if (!user) return <Briefing />;
+  if (!user) return showBriefing ? <Briefing /> : null;
   const thinking = state === "thinking";
   return (
     <div key={user} className="brief iris-reply" aria-busy={thinking}>

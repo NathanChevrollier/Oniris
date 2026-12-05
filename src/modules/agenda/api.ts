@@ -13,6 +13,8 @@ export type AgendaEvent = {
   /** Lecture seule : ni déplaçable ni supprimable. */
   readonly: boolean;
   title: string; start_ms: number; end_ms: number | null; all_day: boolean; color: string | null; notes: string | null;
+  /** Lieu (Google et .ics). */
+  location?: string | null;
   /** Nom du calendrier (externes). */
   calendar?: string | null;
   sources?: EventSource[];

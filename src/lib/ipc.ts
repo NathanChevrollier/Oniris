@@ -19,6 +19,8 @@ export const ipc = {
   panelToggle: () => invoke<void>("panel_toggle"),
   /** « Garder ouvert » : Rust ne ferme plus le panneau sur perte de focus. */
   panelPin: (pinned: boolean) => invoke<void>("panel_pin", { pinned }),
+  /** Commande directe ou contrôle rapide abouti : Rust décide du repli (réglage, punaise). */
+  panelQuickDone: () => invoke<void>("panel_quick_done"),
   pillResize: (width: number, asleep = false) => invoke<void>("pill_resize", { width, asleep }),
   getSettings: () => invoke<Settings>("settings_get"),
   saveSettings: (settings: Settings) => invoke<void>("settings_save", { settings }),

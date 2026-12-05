@@ -66,3 +66,9 @@
 .agc-ok{color:var(--txt3)}
 .agc-add .err,.ag-pop>.err{color:#ff9f8a;font-size:11.5px;margin:4px 0 0}
 .card .agc-add .acc-btn{margin:0;height:27px}
+/* Infobulle d'événement (portail .flt) : informative, ne capte pas la souris. */
+.flt.dl-tip{display:flex;flex-direction:column;gap:3px;width:max-content;max-width:min(300px,calc(100vw - 16px));padding:9px 12px;font-size:12px;line-height:1.35;color:var(--txt2);pointer-events:none}
+.dl-tip b{color:var(--txt);font-size:12.5px;overflow-wrap:anywhere}
+.dl-tip span,.dl-tip p{margin:0;overflow-wrap:anywhere}
+.dl-tip p{margin-top:3px;color:var(--txt3);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.dl li:focus-visible{outline:2px solid var(--acc);outline-offset:1px}

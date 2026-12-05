@@ -17,6 +17,16 @@ export const hotkeyText = (h: HotkeySetting) => [h.ctrl && "Ctrl", h.alt && "Alt
 /** Miroir de `oniris_core::Site` : `url` en http(s) (300), `name` de 1 à 40 caractères, `slow_ms` 300..=10000. */
 export type Site = { name: string; url: string; slow_ms: number };
 
+/** Miroir de `HeaderItem` et `HEADER_IDS` (Rust) : icônes de la rangée de contrôles rapides, dans l'ordre par défaut. */
+export type HeaderItem = { id: string; visible: boolean };
+export const HEADER_IDS = ["sound", "mixer", "bluetooth", "wifi", "output", "dnd", "nightlight", "tasks", "winsettings", "power"];
+
+/** Ordre à afficher : ids connus sans doublon, inconnus ignorés, manquants ajoutés en fin (comme `normalize_header`). */
+export function orderHeader(items: HeaderItem[]): HeaderItem[] {
+  const seen = items.filter((it, i) => HEADER_IDS.includes(it.id) && items.findIndex((x) => x.id === it.id) === i);
+  return [...seen, ...HEADER_IDS.filter((id) => !seen.some((s) => s.id === id)).map((id) => ({ id, visible: true }))];
+}
+
 export type Settings = {
   user_name: string;
   hotkey: HotkeySetting;
@@ -32,7 +42,12 @@ export type Settings = {
   game_mode: boolean;
   game_mode_stance: "listen" | "sleep";
   pill_sleep: boolean;
-  panel_keep_on_other_screen: boolean;
+  /** Fermeture du panneau : une règle par situation (la punaise l'emporte ; Échap, raccourci et poignée ferment toujours). */
+  panel_close_blur: boolean;
+  panel_close_other_screen: boolean;
+  panel_close_launch: boolean;
+  panel_close_quick: boolean;
+  panel_close_iris: boolean;
   /** La pilule affiche le titre en cours. */
   pill_extras: boolean;
   /** Moteur de « Rechercher sur le web » de la palette. */
@@ -114,6 +129,15 @@ export type Settings = {
   glass_opacity: number;
   /** Automatique : plus opaque quand une application est derrière le panneau. */
   glass_app_boost: boolean;
+  /** Icônes de la rangée de contrôles rapides, dans l'ordre d'affichage. */
+  header_items: HeaderItem[];
+  /** Barre des fenêtres ouvertes sous la barre de recherche (faux : sous la frise). */
+  dock_below_search: boolean;
+  /** Briefing tout en haut ; rangée « Essaie : … » sous la barre de recherche. */
+  show_briefing: boolean;
+  show_try: boolean;
+  /** Tuiles (`SlotId`) et sous-éléments (« sites ») masqués. */
+  hidden_cards: string[];
 };
 
 const RESUME_NORMAL = "Reprends là où tu en étais sur ce projet. Appuie-toi sur le plan de développement et l'historique git. Commence par me dire où on en est.";
@@ -133,7 +157,11 @@ export const DEFAULT_SETTINGS: Settings = {
   game_mode: false,
   game_mode_stance: "listen",
   pill_sleep: false,
-  panel_keep_on_other_screen: false,
+  panel_close_blur: true,
+  panel_close_other_screen: true,
+  panel_close_launch: true,
+  panel_close_quick: false,
+  panel_close_iris: false,
   pill_extras: true,
   web_search_engine: "google",
   search_filters: true,
@@ -183,6 +211,11 @@ export const DEFAULT_SETTINGS: Settings = {
   glass_mode: "manual",
   glass_opacity: 58,
   glass_app_boost: true,
+  header_items: HEADER_IDS.map((id) => ({ id, visible: true })),
+  dock_below_search: false,
+  show_briefing: true,
+  show_try: true,
+  hidden_cards: [],
 };
 
 /** Paramètres courants : chargés au montage, puis suivis via `oniris://settings`. */

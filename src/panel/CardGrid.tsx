@@ -31,11 +31,14 @@ export function SoonCard({ id, delay }: { id: SlotId; delay?: number }) {
   );
 }
 
-/** Grille de 12 colonnes en trois rangées (panel.css) ; un emplacement sans carte affiche « Bientôt ». */
-export function CardGrid({ slots = {} }: { slots?: Partial<Record<SlotId, ReactNode>> }) {
+/** Grille de 12 colonnes (panel.css) ; un emplacement sans carte affiche « Bientôt ». Les tuiles masquées sont retirées : le reste se resserre. */
+export function CardGrid({ slots = {}, hidden = [] }: { slots?: Partial<Record<SlotId, ReactNode>>; hidden?: readonly string[] }) {
+  const shown = ORDER.filter((id) => !hidden.includes(id));
+  // Rangées utilisées (au plus 3 : les rangées vides ne réservent pas de place, voir panel.css).
+  const rows = Math.min(3, Math.max(1, Math.ceil(shown.reduce((n, id) => n + SLOTS[id].span, 0) / 12)));
   return (
-    <div className="grid">
-      {ORDER.map((id, i) => <Fragment key={id}>{slots[id] ?? <SoonCard id={id} delay={0.05 * (i + 1)} />}</Fragment>)}
+    <div className="grid" data-rows={rows}>
+      {shown.map((id, i) => <Fragment key={id}>{slots[id] ?? <SoonCard id={id} delay={0.05 * (i + 1)} />}</Fragment>)}
     </div>
   );
 }

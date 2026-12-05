@@ -4,7 +4,7 @@ import { it, expect, vi, afterEach, beforeEach } from "vitest";
 import { MonthGrid } from "./MonthGrid";
 import { DayList } from "./DayList";
 import { AgendaCard } from "./AgendaCard";
-import { agendaIpc, calendarsIpc } from "./api";
+import { agendaIpc, calendarsIpc, type AgendaEvent } from "./api";
 import { CalendarsManager } from "./Calendars";
 import { usePanelStore } from "../../panel/store";
 import { Timeline } from "../../panel/Timeline";
@@ -152,4 +152,26 @@ it("abonnement : une erreur de Rust s'affiche en ligne, un succès donne le comp
   expect(await screen.findByText("École : 42 événements")).toBeInTheDocument();
   expect(sub).toHaveBeenLastCalledWith("webcal://ecole.fr/a.ics");
   expect(input).toHaveValue("");
+});
+
+it("DayList : infobulle au survol et au focus, texte brut, visio et calendrier", async () => {
+  const ev: AgendaEvent = { id: 0, key: "g:1:c:1", source: "google", readonly: true, title: "Réunion longue", start_ms: new Date(2026, 0, 5, 10).getTime(),
+    end_ms: new Date(2026, 0, 5, 11).getTime(), all_day: false, color: null, calendar: "Travail", location: "Salle 3",
+    notes: "<b>Ordre du jour</b><script>x</script> https://meet.google.com/abc-defg-hij" };
+  render(<DayList events={[ev]} onDelete={() => {}} />);
+  const row = screen.getByRole("listitem");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await userEvent.hover(row);
+  const tip = screen.getByRole("tooltip");
+  expect(tip.parentElement).toBe(document.body);
+  expect(tip).toHaveTextContent("Réunion longue");
+  expect(tip).toHaveTextContent("Lieu : Salle 3");
+  expect(tip).toHaveTextContent("10:00 – 11:00");
+  expect(tip).toHaveTextContent("Calendrier : Travail");
+  expect(tip).toHaveTextContent("Visio : meet.google.com/abc-defg-hij");
+  expect(tip.querySelector("b,script")?.textContent).toBe("Réunion longue"); // aucune balise des notes injectée
+  await userEvent.unhover(row);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => row.focus());
+  expect(screen.getByRole("tooltip")).toBeInTheDocument();
 });

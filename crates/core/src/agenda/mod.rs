@@ -37,6 +37,9 @@ pub struct Event {
     pub all_day: bool,
     pub color: Option<String>,
     pub notes: Option<String>,
+    /// Lieu (Google et .ics seulement).
+    #[serde(default)]
+    pub location: Option<String>,
     /// Nom du calendrier (externes seulement).
     #[serde(default)]
     pub calendar: Option<String>,
@@ -64,7 +67,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Event> {
     let id: i64 = r.get(0)?;
     Ok(Event {
         id, key: format!("l:{id}"), source: Source::Local, readonly: false, title: r.get(1)?, start_ms: r.get(2)?, end_ms: r.get(3)?,
-        all_day: r.get::<_, i64>(4)? != 0, color: r.get(5)?, notes: r.get(6)?, calendar: None, sources: vec![], uid: None,
+        all_day: r.get::<_, i64>(4)? != 0, color: r.get(5)?, notes: r.get(6)?, location: None, calendar: None, sources: vec![], uid: None,
     })
 }
 
@@ -111,7 +114,7 @@ pub fn between(c: &Connection, from_ms: i64, to_ms: i64) -> Result<Vec<Event>, C
     let visible = |k: Option<i64>| k.is_none_or(|k| states.get(&k).is_none_or(|s| s.0));
     // Les externes ont toujours une fin ; un instant (fin = début) suit la même règle que ci-dessus.
     let mut st = c.prepare(
-        "SELECT e.account_id, e.calendar_id, e.id, e.title, e.start_ms, e.end_ms, e.all_day, a.color, k.id, k.name, a.label, e.ical_uid
+        "SELECT e.account_id, e.calendar_id, e.id, e.title, e.start_ms, e.end_ms, e.all_day, a.color, k.id, k.name, a.label, e.ical_uid, e.location
          FROM external_events e JOIN accounts a ON a.id = e.account_id
          LEFT JOIN calendars k ON k.kind = 'google' AND k.account_id = e.account_id AND k.remote_id = e.calendar_id
          WHERE e.start_ms < ?2 AND ((e.end_ms > e.start_ms AND e.end_ms > ?1) OR (e.end_ms = e.start_ms AND e.start_ms >= ?1))
@@ -124,7 +127,7 @@ pub fn between(c: &Connection, from_ms: i64, to_ms: i64) -> Result<Vec<Event>, C
         let e = Event {
             id: 0, key: format!("g:{acct}:{cal}:{id}"), source: Source::Google, readonly: true,
             title: r.get(3)?, start_ms: r.get(4)?, end_ms: Some(r.get(5)?), all_day: r.get::<_, i64>(6)? != 0,
-            color: color.clone(), notes: None, calendar: Some(name.clone()),
+            color: color.clone(), notes: None, location: r.get(12)?, calendar: Some(name.clone()),
             sources: vec![EventSource { calendar: name, account: r.get(10)?, color }], uid: r.get(11)?,
         };
         Ok((r.get::<_, Option<i64>>(8)?, e))
@@ -136,7 +139,7 @@ pub fn between(c: &Connection, from_ms: i64, to_ms: i64) -> Result<Vec<Event>, C
         }
     }
     let mut st = c.prepare(
-        "SELECT i.rowid, i.calendar_id, k.name, k.color, i.uid, i.title, i.start_ms, i.end_ms, i.all_day, i.notes
+        "SELECT i.rowid, i.calendar_id, k.name, k.color, i.uid, i.title, i.start_ms, i.end_ms, i.all_day, i.notes, i.location
          FROM ics_events i JOIN calendars k ON k.id = i.calendar_id
          WHERE i.start_ms < ?2 AND ((i.end_ms > i.start_ms AND i.end_ms > ?1) OR (i.end_ms = i.start_ms AND i.start_ms >= ?1))
          ORDER BY i.start_ms, i.calendar_id, i.rowid",
@@ -146,7 +149,7 @@ pub fn between(c: &Connection, from_ms: i64, to_ms: i64) -> Result<Vec<Event>, C
         Ok((cal, Event {
             id: 0, key: format!("c:{cal}:{row}"), source: Source::Ics, readonly: true, uid: r.get(4)?,
             title: r.get(5)?, start_ms: r.get(6)?, end_ms: Some(r.get(7)?), all_day: r.get::<_, i64>(8)? != 0,
-            color: color.clone(), notes: r.get(9)?, calendar: Some(name.clone()), sources: vec![EventSource { calendar: name, account: None, color }],
+            color: color.clone(), notes: r.get(9)?, location: r.get(10)?, calendar: Some(name.clone()), sources: vec![EventSource { calendar: name, account: None, color }],
         }))
     })?;
     for e in ics {

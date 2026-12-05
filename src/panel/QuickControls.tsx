@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Activity, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning, Bell, Bluetooth, BluetoothOff, Gamepad2, Lock, Moon, SunMoon, Wifi, WifiOff, Power, PowerOff, RotateCcw, SlidersHorizontal, Volume2, VolumeX } from "lucide-react";
-import { invoke } from "../lib/ipc";
+import { invoke, ipc } from "../lib/ipc";
+import { orderHeader, useSettings } from "../lib/settings";
 import { usePanelStore } from "./store";
 import { Mixer } from "./Mixer";
 import { OutputPicker } from "./OutputPicker";
@@ -15,6 +16,9 @@ export type PowerAction = "lock" | "sleep" | "restart" | "shutdown";
 /** Miroir de `oniris_core::general::pc::Battery`. */
 export type Battery = { name: string; percent: number; gamepad: boolean; approx: boolean };
 
+/** Action discrète réussie : Rust décide du repli du panneau (réglage « commande directe / contrôle rapide », punaise). */
+const quick = <T,>(p: Promise<T>): Promise<T> => p.then((r) => { void ipc.panelQuickDone().catch(() => {}); return r; });
+
 export const pcIpc = {
   state: () => invoke<PcState>("pc_state"),
   sound: () => invoke<Sound>("pc_sound"),
@@ -23,14 +27,14 @@ export const pcIpc = {
   outputs: () => invoke<Output[]>("pc_outputs"),
   setOutput: (id: string, percent: number | null, muted: boolean | null) => invoke<void>("pc_set_output", { id, percent, muted }),
   setVolume: (percent: number) => invoke<void>("pc_set_volume", { percent }),
-  setMute: (muted: boolean) => invoke<void>("pc_set_mute", { muted }),
-  setBluetooth: (on: boolean) => invoke<void>("pc_set_bluetooth", { on }),
-  setWifi: (on: boolean) => invoke<void>("pc_set_wifi", { on }),
-  setDefaultOutput: (id: string) => invoke<void>("pc_set_default_output", { id }),
+  setMute: (muted: boolean) => quick(invoke<void>("pc_set_mute", { muted })),
+  setBluetooth: (on: boolean) => quick(invoke<void>("pc_set_bluetooth", { on })),
+  setWifi: (on: boolean) => quick(invoke<void>("pc_set_wifi", { on })),
+  setDefaultOutput: (id: string) => quick(invoke<void>("pc_set_default_output", { id })),
   /** Pages de Paramètres sans API fiable : Ne pas déranger et Éclairage nocturne. */
-  openSetting: (page: "notifications" | "nightlight") => invoke<void>("pc_open_setting", { page }),
-  taskManager: () => invoke<void>("pc_task_manager"),
-  windowsSettings: () => invoke<void>("pc_windows_settings"),
+  openSetting: (page: "notifications" | "nightlight") => quick(invoke<void>("pc_open_setting", { page })),
+  taskManager: () => quick(invoke<void>("pc_task_manager")),
+  windowsSettings: () => quick(invoke<void>("pc_windows_settings")),
   power: (action: PowerAction) => invoke<void>("pc_power", { action }),
   batteries: () => invoke<Battery[]>("pc_batteries"),
 };
@@ -148,6 +152,7 @@ function Batteries({ open }: { open: boolean }) {
 /** Contrôles rapides façon barre des tâches : son, Bluetooth, Gestionnaire des tâches, Paramètres, alimentation. */
 export function QuickControls() {
   const open = usePanelStore((s) => s.open);
+  const items = useSettings().header_items;
   const [st, setSt] = useState<PcState | null>(null);
   const [err, setErr] = useState("");
   const touched = useRef(0);
@@ -181,47 +186,51 @@ export function QuickControls() {
   };
   useWheelStep(slider, (d) => { if (volume) setPercent(clamp(volume.percent + d)); });
   const why = !st ? "Lecture du son…" : volume ? `Sortie : ${st.output ?? "par défaut"}` : `Son indisponible : ${st.volume_error ?? "aucune sortie audio"}`;
+  const toggle = (on: boolean | null | undefined, name: string, noun: string, Icon: typeof Wifi, IconOff: typeof Wifi, set: (v: boolean) => void) => {
+    const state = on == null ? "indisponible" : on ? "activé" : "désactivé";
+    return (
+      <button type="button" className={`qc-btn${on ? " on" : ""}`} disabled={on == null} aria-pressed={!!on}
+        aria-label={`${name} : ${state}`} title={on == null ? noun : `${name} : ${state} · clic pour ${on ? "désactiver" : "activer"}`}
+        onClick={() => on != null && set(!on)}>
+        {on ? <Icon size={14} /> : <IconOff size={14} />}
+      </button>
+    );
+  };
+  const nodes: Record<string, ReactNode> = {
+    sound: (
+      <div className="qc-sound" title={why}>
+        <button type="button" className={`qc-btn${volume && !muted ? " on" : ""}`} disabled={!volume} aria-pressed={!muted}
+          aria-label={`Son : ${muted ? "coupé" : "activé"}`}
+          onClick={() => { if (!volume) return; touched.current = Date.now(); setSt({ ...st!, volume: { ...volume, muted: !muted } }); pcIpc.setMute(!muted).catch(fail); }}>
+          {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+        </button>
+        <input ref={slider} type="range" className="qc-vol" min={0} max={100} step={1} disabled={!volume} aria-label="Volume" aria-valuetext={`${volume?.percent ?? 0} %`}
+          aria-description={why} value={volume?.percent ?? 0} style={{ "--v": `${volume?.percent ?? 0}%` } as CSSProperties}
+          onChange={(e) => setPercent(Number(e.target.value))} />
+        <span className="qc-pct" aria-hidden="true">{volume ? volume.percent : "–"}</span>
+      </div>
+    ),
+    mixer: <Mixer open={open} onError={fail} />,
+    bluetooth: toggle(bt, "Bluetooth", "Aucun adaptateur Bluetooth", Bluetooth, BluetoothOff, (v) => {
+      setSt({ ...st!, bluetooth: v });
+      pcIpc.setBluetooth(v).catch((e) => { setSt((s) => s && { ...s, bluetooth: !v }); fail(e); });
+    }),
+    wifi: toggle(wifi, "Wi-Fi", "Aucun adaptateur Wi-Fi", Wifi, WifiOff, (v) => {
+      setSt({ ...st!, wifi: v });
+      pcIpc.setWifi(v).catch((e) => { setSt((s) => s && { ...s, wifi: !v }); fail(e); });
+    }),
+    output: <OutputPicker open={open} onError={fail} onChanged={() => pcIpc.sound().then((s) => setSt((o) => o && { ...o, ...s })).catch(() => {})} />,
+    // Pas d'API fiable pour ces deux réglages (clés de registre/WNF non documentées) : raccourcis vers la bonne page de Paramètres.
+    dnd: <button type="button" className="qc-btn" aria-label="Ne pas déranger (Paramètres)" title="Ne pas déranger : ouvre les paramètres de notifications" onClick={() => pcIpc.openSetting("notifications").catch(fail)}><Bell size={14} /></button>,
+    nightlight: <button type="button" className="qc-btn" aria-label="Éclairage nocturne (Paramètres)" title="Éclairage nocturne : ouvre les paramètres d'affichage" onClick={() => pcIpc.openSetting("nightlight").catch(fail)}><SunMoon size={14} /></button>,
+    tasks: <button type="button" className="qc-btn" aria-label="Gestionnaire des tâches" title="Gestionnaire des tâches" onClick={() => pcIpc.taskManager().catch(fail)}><Activity size={14} /></button>,
+    winsettings: <button type="button" className="qc-btn" aria-label="Paramètres Windows" title="Paramètres Windows" onClick={() => pcIpc.windowsSettings().catch(fail)}><SlidersHorizontal size={14} /></button>,
+    power: <PowerMenu onError={fail} />,
+  };
   return (
     <div className="qc" role="group" aria-label="Contrôles rapides">
       <div className="qc-row">
-        <div className="qc-sound" title={why}>
-          <button type="button" className="qc-btn" disabled={!volume} aria-pressed={muted} aria-label={muted ? "Rétablir le son" : "Couper le son"}
-            onClick={() => { if (!volume) return; touched.current = Date.now(); setSt({ ...st!, volume: { ...volume, muted: !muted } }); pcIpc.setMute(!muted).catch(fail); }}>
-            {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-          </button>
-          <input ref={slider} type="range" className="qc-vol" min={0} max={100} step={1} disabled={!volume} aria-label="Volume" aria-valuetext={`${volume?.percent ?? 0} %`}
-            aria-description={why} value={volume?.percent ?? 0} style={{ "--v": `${volume?.percent ?? 0}%` } as CSSProperties}
-            onChange={(e) => setPercent(Number(e.target.value))} />
-          <span className="qc-pct" aria-hidden="true">{volume ? volume.percent : "–"}</span>
-        </div>
-        <Mixer open={open} onError={fail} />
-        <button type="button" className={`qc-btn${bt ? " on" : ""}`} disabled={bt == null} aria-pressed={!!bt}
-          aria-label={bt == null ? "Bluetooth indisponible" : bt ? "Désactiver le Bluetooth" : "Activer le Bluetooth"}
-          title={bt == null ? "Aucun adaptateur Bluetooth" : bt ? "Bluetooth activé" : "Bluetooth désactivé"}
-          onClick={() => {
-            if (bt == null) return;
-            setSt({ ...st!, bluetooth: !bt });
-            pcIpc.setBluetooth(!bt).catch((e) => { setSt((s) => s && { ...s, bluetooth: bt }); fail(e); });
-          }}>
-          {bt === false ? <BluetoothOff size={14} /> : <Bluetooth size={14} />}
-        </button>
-        <button type="button" className={`qc-btn${wifi ? " on" : ""}`} disabled={wifi == null} aria-pressed={!!wifi}
-          aria-label={wifi == null ? "Wi-Fi indisponible" : wifi ? "Désactiver le Wi-Fi" : "Activer le Wi-Fi"}
-          title={wifi == null ? "Aucun adaptateur Wi-Fi" : wifi ? "Wi-Fi activé" : "Wi-Fi désactivé"}
-          onClick={() => {
-            if (wifi == null) return;
-            setSt({ ...st!, wifi: !wifi });
-            pcIpc.setWifi(!wifi).catch((e) => { setSt((s) => s && { ...s, wifi }); fail(e); });
-          }}>
-          {wifi === false ? <WifiOff size={14} /> : <Wifi size={14} />}
-        </button>
-        <OutputPicker open={open} onError={fail} onChanged={() => pcIpc.sound().then((s) => setSt((o) => o && { ...o, ...s })).catch(() => {})} />
-        {/* Pas d'API fiable pour ces deux réglages (clés de registre/WNF non documentées) : raccourcis vers la bonne page de Paramètres. */}
-        <button type="button" className="qc-btn" aria-label="Ne pas déranger (Paramètres)" title="Ne pas déranger : ouvre les paramètres de notifications" onClick={() => pcIpc.openSetting("notifications").catch(fail)}><Bell size={14} /></button>
-        <button type="button" className="qc-btn" aria-label="Éclairage nocturne (Paramètres)" title="Éclairage nocturne : ouvre les paramètres d'affichage" onClick={() => pcIpc.openSetting("nightlight").catch(fail)}><SunMoon size={14} /></button>
-        <button type="button" className="qc-btn" aria-label="Gestionnaire des tâches" title="Gestionnaire des tâches" onClick={() => pcIpc.taskManager().catch(fail)}><Activity size={14} /></button>
-        <button type="button" className="qc-btn" aria-label="Paramètres Windows" title="Paramètres Windows" onClick={() => pcIpc.windowsSettings().catch(fail)}><SlidersHorizontal size={14} /></button>
-        <PowerMenu onError={fail} />
+        {orderHeader(items).filter((i) => i.visible).map((i) => <Fragment key={i.id}>{nodes[i.id]}</Fragment>)}
       </div>
       <Batteries open={open} />
       <div className="qc-err" role="status">{err}</div>

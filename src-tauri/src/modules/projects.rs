@@ -240,7 +240,7 @@ pub async fn projects_resume(app: AppHandle, path: String, mode: String) -> Resu
         ToolOutcome::Done { output, .. } => {
             let info = output["info"].as_str().map(str::to_string);
             if info.is_none() {
-                crate::windows::close_panel(&app).map_err(|e| e.to_string())?;
+                crate::windows::close_if(&app, oniris_core::panel_close::CloseEvent::Launch);
             }
             Ok(info)
         }

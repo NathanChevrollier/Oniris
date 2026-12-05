@@ -55,7 +55,7 @@ export function Mixer({ open: panelOpen, onError }: { open: boolean; onError: (e
   return (
     <div className="qc-power" ref={wrap} onBlur={(e) => { if (!wrap.current?.contains(e.relatedTarget as Node | null)) setOpen(false); }}
       onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); wrap.current?.querySelector<HTMLElement>(".qc-btn")?.focus(); } }}>
-      <button type="button" className="qc-btn" aria-label="Mélangeur" title="Volume par application et par sortie" aria-expanded={show} aria-haspopup="true" onClick={() => setOpen(!open)}>
+      <button type="button" className={`qc-btn${show ? " on" : ""}`} aria-label="Mélangeur" title="Volume par application et par sortie" aria-expanded={show} aria-haspopup="true" onClick={() => setOpen(!open)}>
         <AudioLines size={14} />
       </button>
       {show && (

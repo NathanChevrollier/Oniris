@@ -42,6 +42,11 @@ body.closed .card{animation:held 1s both}
    la première, la plus riche, garde le plus) et le corps des cartes défile. Sous 420 px de grille, le panneau défile. */
 .inner>.grid{--r1:clamp(230px,25.5vh,340px);--r2:clamp(170px,19vh,210px);--r3:clamp(135px,13vh,180px);flex-shrink:1;min-height:420px;
   grid-template-rows:minmax(min(var(--r1),44%),auto) minmax(min(var(--r2),33%),auto) minmax(min(var(--r3),22%),auto);grid-auto-rows:minmax(var(--r3),auto)}
+/* Tuiles masquées : pas de rangée vide, les cartes se serrent (dense) et la dernière remplit sa rangée. */
+.inner>.grid{grid-auto-flow:row dense}
+.inner>.grid[data-rows="1"]{grid-template-rows:minmax(min(var(--r1),44%),auto)}
+.inner>.grid[data-rows="2"]{grid-template-rows:minmax(min(var(--r1),44%),auto) minmax(min(var(--r2),33%),auto)}
+.inner>.grid>.card:last-child{grid-column:auto/-1}
 /* Écran de 1080 px ou moins : espacements réduits, texte inchangé. */
 @media (max-height:1100px){
   .inner{padding:14px 22px 2px;gap:8px}
@@ -147,7 +152,7 @@ button.orb-status:hover{color:var(--txt);background:rgba(255,116,72,.12)}
 .pin-menu button:hover,.pin-menu button:focus-visible{background:rgba(255,255,255,.08);outline:0}
 /* Veille d'IRIS : petit bouton lune à côté de la ligne d'état. */
 .orb-line{display:flex;align-items:center;gap:6px}
-.iris-sleep{display:inline-grid;place-items:center;width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--txt3);cursor:pointer;transition:background .2s,color .2s}
+.iris-sleep{display:inline-grid;place-items:center;width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--txt2);cursor:pointer;transition:background .2s,color .2s}
 .iris-sleep:hover{background:rgba(255,255,255,.11);color:var(--txt)}
 .iris-sleep.on{color:#c7c3ff;border-color:rgba(160,150,255,.4);background:rgba(120,110,255,.16)}
 .iris-sleep:focus-visible{outline:2px solid var(--acc);outline-offset:2px}

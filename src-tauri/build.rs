@@ -6,6 +6,7 @@ fn main() {
         "panel_close",
         "panel_toggle",
         "panel_pin",
+        "panel_quick_done",
         "pill_resize",
         "settings_get",
         "settings_save",

@@ -40,7 +40,7 @@ it("clic droit : menu à 2 options, dont « Rester ouvert sur les autres écrans
   expect(items).toHaveLength(2);
   expect(items[0]).toHaveFocus();
   await userEvent.click(screen.getByRole("menuitemcheckbox", { name: /autres écrans/ }));
-  await vi.waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ panel_keep_on_other_screen: true })));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ panel_close_other_screen: false })));
   expect(screen.queryByRole("menu")).toBeNull();
   fireEvent.contextMenu(screen.getByRole("button", { name: "Garder ouvert" }));
   const esc = vi.fn();

@@ -24,13 +24,13 @@ function Clock() {
  */
 export function PinButton() {
   const pinned = usePanelStore((s) => s.pinned);
-  const otherScreen = useSettings().panel_keep_on_other_screen;
+  const otherScreen = !useSettings().panel_close_other_screen; // « rester ouvert » = ne pas se replier
   const [menu, setMenu] = useState(false);
   const first = useRef<HTMLButtonElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (menu) first.current?.focus(); }, [menu]);
   const pin = (on: boolean) => { usePanelStore.getState().setPinned(on); void ipc.panelPin(on).catch(() => usePanelStore.getState().setPinned(!on)); };
-  const toggleOtherScreen = () => void ipc.getSettings().then((s) => ipc.saveSettings({ ...s, panel_keep_on_other_screen: !s.panel_keep_on_other_screen })).catch(() => {});
+  const toggleOtherScreen = () => void ipc.getSettings().then((s) => ipc.saveSettings({ ...s, panel_close_other_screen: !s.panel_close_other_screen })).catch(() => {});
   const close = (refocus: boolean) => { setMenu(false); if (refocus) btn.current?.focus(); };
   const label = pinned ? "Ne plus garder ouvert" : "Garder ouvert";
   return (

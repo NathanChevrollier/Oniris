@@ -79,7 +79,8 @@ it("ligne VPS : métriques arrondies, masquée sans Zenytt", async () => {
   unmount();
   status.mockResolvedValue({ zenytt: false, view: null, error: null });
   render(<SitesSection />);
-  await screen.findByText("Aucun site surveillé");
+  await screen.findByRole("button", { name: "Modifier les sites" });
+  expect(screen.queryByText(/Aucun site|^Sites$/)).toBeNull(); // vide : rien d'affiché, sauf le crayon
   expect(screen.queryByText(/CPU|VPS/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Modifier les sites" }));
   expect(screen.queryByRole("button", { name: /Importer depuis Zenytt/ })).toBeNull();

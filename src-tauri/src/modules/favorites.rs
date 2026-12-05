@@ -52,9 +52,7 @@ pub async fn favorites_delete(app: AppHandle, id: i64) -> ToolOutcome {
 pub async fn favorites_open(app: AppHandle, id: i64) -> ToolOutcome {
     let out = dispatch_as_user(&app, "favorites.open", json!({ "id": id })).await;
     if matches!(out, ToolOutcome::Done { .. }) {
-        if let Err(e) = crate::windows::close_panel(&app) {
-            tracing::warn!("favoris : fermeture du panneau impossible : {e}");
-        }
+        crate::windows::close_if(&app, oniris_core::panel_close::CloseEvent::Launch);
     }
     out
 }

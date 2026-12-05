@@ -15,6 +15,7 @@ pub mod general;
 pub mod iris;
 pub mod kv;
 pub mod notes;
+pub mod panel_close;
 pub mod oauth;
 pub mod projects;
 pub mod reminders;

@@ -108,12 +108,13 @@ export function Panel() {
         <Ambient colors={colors} />
         <div className="inner" inert={covered}>
           <Header name={settings.user_name} onAccounts={openAccounts} onIris={openIris} onJournal={openJournal} onSettings={openSettings} />
-          <IrisReply />
+          <IrisReply showBriefing={settings.show_briefing} />
           <Timeline startHour={settings.timeline_start_hour} endHour={settings.timeline_end_hour} items={[...items, ...dots]} />
-          <WindowDock />
+          {!settings.dock_below_search && <WindowDock />}
           <ConfirmQueue subscribe={onConfirm} resolve={toolIpc.resolve} />
-          <CardGrid slots={{ music: <MusicCard onAccounts={openAccounts} onColors={setColors} />, mails: <MailCard onAccounts={openAccounts} />, agenda: <AgendaCard />, projects: <ProjectsCard />, notes: <NotesCard />, clipboard: <ClipboardCard />, vps: <FavoritesCard />, pc: <PcCard />, timer: <TimerCard /> }} />
+          <CardGrid hidden={settings.hidden_cards} slots={{ music: <MusicCard onAccounts={openAccounts} onColors={setColors} />, mails: <MailCard onAccounts={openAccounts} />, agenda: <AgendaCard />, projects: <ProjectsCard />, notes: <NotesCard />, clipboard: <ClipboardCard />, vps: <FavoritesCard />, pc: <PcCard />, timer: <TimerCard /> }} />
           <CommandPalette />
+          {settings.dock_below_search && <WindowDock />}
         </div>
         <Handle pct={pct} panel={panel} inert={covered} />
         <Welcome covered={accountsOpen || settingsAt !== null} onActive={setWelcome} onGo={goTo} />

@@ -315,3 +315,13 @@ it("un navigateur illisible est signalé dans le rapport", async () => {
   await userEvent.click(screen.getByRole("menuitem", { name: "Depuis les navigateurs" }));
   expect(await screen.findByText("Firefox : lecture impossible")).toBeTruthy();
 });
+
+it("sous-élément « sites » masqué par les réglages", async () => {
+  vi.spyOn(favoritesIpc, "list").mockResolvedValue([]);
+  const { ipc } = await import("../../lib/ipc");
+  const { DEFAULT_SETTINGS } = await import("../../lib/settings");
+  vi.spyOn(ipc, "getSettings").mockResolvedValue({ ...DEFAULT_SETTINGS, hidden_cards: ["sites"] });
+  render(<FavoritesCard />);
+  await screen.findByText(/Ajoute tes sites favoris/);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Modifier les sites" })).toBeNull());
+});

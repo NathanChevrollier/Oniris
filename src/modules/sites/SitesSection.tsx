@@ -82,16 +82,17 @@ export function SitesSection() {
     try { await sitesIpc.remove(s.url); setError(null); reload(); } catch { setError("Suppression impossible, réessaie."); }
   };
 
+  // Vide d'office : ni libellé ni « Aucun site » ; seul le crayon reste pour en ajouter un.
+  const bare = data.length === 0 && !vps.zenytt && !editing;
   return (
     <section className="sites" aria-label="VPS et sites surveillés">
       <VpsLine vps={vps} />
-      <div className="sites-head">
-        <p className="sites-count" aria-live="polite">{data.length === 0 ? "Sites" : offline ? "Hors ligne" : total === 0 ? "En attente…" : `${online}/${total} en ligne`}</p>
+      <div className="sites-head" style={bare ? { justifyContent: "flex-end" } : undefined}>
+        {!bare && <p className="sites-count" aria-live="polite">{data.length === 0 ? "Sites" : offline ? "Hors ligne" : total === 0 ? "En attente…" : `${online}/${total} en ligne`}</p>}
         <button type="button" className="sites-edit" aria-label={editing ? "Terminer la modification des sites" : "Modifier les sites"} aria-pressed={editing} onClick={() => { setEditing(!editing); setError(null); }}>
           <Pencil size={11} aria-hidden />
         </button>
       </div>
-      {data.length === 0 && !editing && <p className="sites-empty">Aucun site surveillé</p>}
       {data.length > 0 && (
         <ul className="site-list" role="list">
           {[...data].sort((a, b) => SEVERITY[a.state] - SEVERITY[b.state]).map((s) => (

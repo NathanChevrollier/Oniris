@@ -30,6 +30,19 @@ pub struct Site {
 
 fn default_slow_ms() -> u32 { 1500 }
 
+/// Icône de la rangée de contrôles rapides du panneau (ordre et visibilité réglables).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeaderItem {
+    pub id: String,
+    #[serde(default = "default_visible")]
+    pub visible: bool,
+}
+
+fn default_visible() -> bool { true }
+
+/// Identifiants connus, dans l'ordre par défaut (miroir de `HEADER_IDS` côté TS).
+pub const HEADER_IDS: [&str; 10] = ["sound", "mixer", "bluetooth", "wifi", "output", "dnd", "nightlight", "tasks", "winsettings", "power"];
+
 const MAX_SITES: usize = 30;
 
 fn same_site(a: &str, b: &url::Url) -> bool {
@@ -115,8 +128,20 @@ pub struct Settings {
     pub game_mode_stance: String,
     /// Veille : la pilule se cache et réapparaît quand le curseur touche le haut de l'écran, au milieu.
     pub pill_sleep: bool,
-    /// Le panneau reste ouvert quand on clique ou travaille sur un autre écran que le sien.
-    pub panel_keep_on_other_screen: bool,
+    /// Ancien réglage « rester ouvert sur les autres écrans » : lu une fois pour migrer vers
+    /// `panel_close_other_screen` (inversé), jamais réécrit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel_keep_on_other_screen: Option<bool>,
+    /// Fermeture du panneau (voir `panel_close`) : clic ou focus ailleurs sur son écran.
+    pub panel_close_blur: bool,
+    /// Clic ou action sur un autre écran que celui du panneau.
+    pub panel_close_other_screen: bool,
+    /// Après le lancement d'une appli, d'un fichier ou d'un site depuis Oniris.
+    pub panel_close_launch: bool,
+    /// Après une commande directe ou un contrôle rapide (volume, Bluetooth…).
+    pub panel_close_quick: bool,
+    /// Quand IRIS lance une appli ou déplace une fenêtre.
+    pub panel_close_iris: bool,
     /// La pilule affiche le titre en cours.
     pub pill_extras: bool,
     /// Moteur de « Rechercher sur le web » de la palette : `google`, `duckduckgo` ou `bing`.
@@ -207,7 +232,20 @@ pub struct Settings {
     pub glass_opacity: u8,
     /// Automatique : verre nettement plus opaque quand une application occupe la zone derrière le panneau.
     pub glass_app_boost: bool,
+    /// Icônes de la rangée de contrôles rapides, dans l'ordre d'affichage ; voir `normalize_header`.
+    pub header_items: Vec<HeaderItem>,
+    /// Barre des fenêtres ouvertes sous la barre de recherche (faux : sous la frise).
+    pub dock_below_search: bool,
+    /// Briefing d'IRIS tout en haut du panneau.
+    pub show_briefing: bool,
+    /// Rangée « Essaie : … » sous la barre de recherche.
+    pub show_try: bool,
+    /// Tuiles et sous-éléments masqués (`HIDDEN_CARDS`) ; les identifiants inconnus sont retirés.
+    pub hidden_cards: Vec<String>,
 }
+
+/// Identifiants masquables : les tuiles du panneau, et « sites » (sites surveillés de la tuile VPS).
+pub const HIDDEN_CARDS: [&str; 10] = ["music", "mails", "agenda", "projects", "pc", "vps", "notes", "clipboard", "timer", "sites"];
 
 /// Commandes en lecture seule (aucun de leurs arguments sûrs n'écrit).
 const DEFAULT_SHELL_ALLOWLIST: [&str; 4] = ["git status", "Get-ChildItem", "Get-Location", "Get-Date"];
@@ -228,7 +266,12 @@ impl Default for Settings {
             game_mode: false,
             game_mode_stance: "listen".into(),
             pill_sleep: false,
-            panel_keep_on_other_screen: false,
+            panel_keep_on_other_screen: None,
+            panel_close_blur: true,
+            panel_close_other_screen: true,
+            panel_close_launch: true,
+            panel_close_quick: false,
+            panel_close_iris: false,
             pill_extras: true,
             web_search_engine: "google".into(),
             search_filters: true,
@@ -278,6 +321,11 @@ impl Default for Settings {
             glass_mode: "manual".into(),
             glass_opacity: 58,
             glass_app_boost: true,
+            header_items: HEADER_IDS.map(|id| HeaderItem { id: id.into(), visible: true }).to_vec(),
+            dock_below_search: false,
+            show_briefing: true,
+            show_try: true,
+            hidden_cards: Vec::new(),
         }
     }
 }
@@ -376,6 +424,23 @@ impl Settings {
         }
     }
 
+    /// Retire les ids inconnus et les doublons de `header_items`, ajoute en fin (visibles) les ids connus manquants
+    /// : une future icône apparaît d'elle-même. Sans erreur possible.
+    pub fn normalize_header(&mut self) {
+        let mut seen: Vec<HeaderItem> = Vec::new();
+        for it in self.header_items.drain(..) {
+            if HEADER_IDS.contains(&it.id.as_str()) && !seen.iter().any(|s| s.id == it.id) {
+                seen.push(it);
+            }
+        }
+        for id in HEADER_IDS {
+            if !seen.iter().any(|s| s.id == id) {
+                seen.push(HeaderItem { id: id.into(), visible: true });
+            }
+        }
+        self.header_items = seen;
+    }
+
     /// Remet à son défaut chaque champ invalide (les heures de la frise vont ensemble) ; renvoie les erreurs.
     fn fix(&mut self) -> Vec<String> {
         let d = Settings::default();
@@ -418,6 +483,7 @@ impl Settings {
             self.weather_city = d.weather_city.clone();
         }
         self.normalize_roots();
+        self.normalize_header();
         // Peut viser un lecteur entier : élargit la liste blanche d'ouverture par choix.
         if let Err(e) = check_roots(&self.search_roots, "dossiers de recherche") {
             errs.push(e);
@@ -551,6 +617,14 @@ impl Settings {
             errs.push("opacité du verre : 20 à 95 %".into());
             self.glass_opacity = d.glass_opacity;
         }
+        // Identifiants inconnus et doublons retirés sans erreur (liste écrite à la main ou d'une autre version).
+        let mut seen: Vec<String> = Vec::new();
+        for id in self.hidden_cards.drain(..) {
+            if HIDDEN_CARDS.contains(&id.as_str()) && !seen.contains(&id) {
+                seen.push(id);
+            }
+        }
+        self.hidden_cards = seen;
         errs
     }
 
@@ -568,6 +642,9 @@ pub fn load_settings(conn: &Connection) -> Result<Settings, CoreError> {
     match row {
         Some(json) => match serde_json::from_str::<Settings>(&json) {
             Ok(mut s) => {
+                if let Some(keep) = s.panel_keep_on_other_screen.take() {
+                    s.panel_close_other_screen = !keep; // migration : valeur de l'utilisateur conservée, inversée
+                }
                 let errs = s.fix();
                 if !errs.is_empty() {
                     tracing::warn!("réglages corrigés au chargement : {}", errs.join(" ; "));
@@ -603,6 +680,18 @@ pub fn save_settings(conn: &Connection, s: &Settings) -> Result<(), CoreError> {
 mod tests {
     use super::*;
     use crate::db::{migrate, open_db, CORE_MIGRATIONS};
+    #[test] fn icones_de_la_rangee_normalisees() {
+        let hi = |id: &str, visible| HeaderItem { id: id.into(), visible };
+        let mut s = Settings { header_items: vec![hi("power", true), hi("zzz", true), hi("wifi", false), hi("power", false)], ..Settings::default() };
+        assert!(s.fix().is_empty());
+        let ids: Vec<_> = s.header_items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(&ids[..2], ["power", "wifi"]); // ordre gardé, inconnu et doublon retirés
+        assert_eq!(ids.len(), HEADER_IDS.len());
+        assert!(ids.contains(&"sound") && !s.header_items[1].visible && s.header_items[2].visible); // manquants ajoutés visibles
+        let d: Settings = serde_json::from_str(r#"{"header_items":[{"id":"wifi"}]}"#).unwrap();
+        assert!(d.header_items[0].visible);
+        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().header_items.len(), HEADER_IDS.len());
+    }
     #[test] fn auto_update_defaults_to_true() { assert!(Settings::default().auto_update); }
     #[test] fn touche_windows_desactivee_par_defaut() { assert!(!Settings::default().win_key_opens_panel); }
     #[test] fn champs_manquants_remplis_par_defaut() {
@@ -831,6 +920,20 @@ mod tests {
         assert_eq!(d.resume_prompt_normal, "Reprends là où tu en étais sur ce projet. Appuie-toi sur le plan de développement et l'historique git. Commence par me dire où on en est.");
         assert_eq!(d.resume_prompt_orchestrator, format!("{} Travaille en mode orchestrateur, comme décrit dans mon CLAUDE.md global : graphify pour t'orienter, sous-agents haiku/sonnet/opus selon la tâche, parallélisation des tâches indépendantes, et relecture avant intégration.", d.resume_prompt_normal));
     }
+    #[test] fn ancien_reglage_autre_ecran_migre_inverse() {
+        let load = |json: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut c = open_db(&dir.path().join("t.db")).unwrap();
+            migrate(&mut c, CORE_MIGRATIONS).unwrap();
+            c.execute("INSERT INTO settings(id, json) VALUES (1, ?1)", [json]).unwrap();
+            load_settings(&c).unwrap()
+        };
+        assert!(!load(r#"{"panel_keep_on_other_screen":true}"#).panel_close_other_screen);
+        assert!(load(r#"{"panel_keep_on_other_screen":false}"#).panel_close_other_screen);
+        assert!(load("{}").panel_close_other_screen);
+        let s = load(r#"{"panel_keep_on_other_screen":true}"#);
+        assert!(!serde_json::to_string(&s).unwrap().contains("panel_keep_on_other_screen"));
+    }
     #[test] fn delai_de_survol_forge_en_base_revient_au_defaut() {
         let dir = tempfile::tempdir().unwrap();
         let mut c = open_db(&dir.path().join("t.db")).unwrap();
@@ -876,5 +979,14 @@ mod tests {
         let mut s = Settings { panel_height_pct: 7, glass_opacity: 0, ..Settings::default() };
         assert_eq!(s.fix().len(), 2);
         assert_eq!((s.panel_height_pct, s.glass_opacity), (0, 58));
+    }
+
+    #[test]
+    fn cartes_masquees_filtrees() {
+        let d = Settings::default();
+        assert!(d.hidden_cards.is_empty() && d.show_briefing && d.show_try && !d.dock_below_search);
+        let mut s = Settings { hidden_cards: ["mails", "x", "mails", "sites"].map(String::from).to_vec(), ..Settings::default() };
+        assert!(s.fix().is_empty());
+        assert_eq!(s.hidden_cards, ["mails", "sites"]);
     }
 }

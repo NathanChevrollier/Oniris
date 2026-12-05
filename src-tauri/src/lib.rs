@@ -47,6 +47,7 @@ pub fn run() {
             commands::panel_close,
             commands::panel_toggle,
             commands::panel_pin,
+            commands::panel_quick_done,
             commands::pill_resize,
             commands::settings_get,
             commands::settings_save,

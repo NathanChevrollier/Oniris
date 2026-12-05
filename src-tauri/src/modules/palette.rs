@@ -67,7 +67,8 @@ pub fn palette_web_search(app: AppHandle, state: State<'_, AppState>, q: String)
     let engine = state.settings.read().web_search_engine.clone();
     let url = search_url(&engine, &q).ok_or("recherche invalide")?;
     crate::launch::open_url(&url);
-    crate::windows::close_panel(&app).map_err(|e| e.to_string())
+    crate::windows::close_if(&app, oniris_core::panel_close::CloseEvent::Launch);
+    Ok(())
 }
 
 /// Déplace une application ouverte vers un écran (commande directe de la barre) : même outil, mêmes garde-fous
@@ -76,7 +77,10 @@ pub fn palette_web_search(app: AppHandle, state: State<'_, AppState>, q: String)
 pub async fn palette_move_app(app: AppHandle, key: String, screen: String) -> Result<(), String> {
     use oniris_core::tools::ToolOutcome;
     match crate::commands::dispatch_as_user(&app, "apps.move", serde_json::json!({ "key": key, "screen": screen })).await {
-        ToolOutcome::Done { .. } => Ok(()),
+        ToolOutcome::Done { .. } => {
+            crate::windows::close_if(&app, oniris_core::panel_close::CloseEvent::Quick);
+            Ok(())
+        }
         ToolOutcome::Failed { error, .. } => Err(error),
         _ => Err("action refusée".into()),
     }

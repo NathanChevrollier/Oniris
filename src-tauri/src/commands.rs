@@ -28,6 +28,12 @@ pub fn panel_pin(pinned: bool) {
     windows::set_pinned(pinned)
 }
 
+/// Une commande directe ou un contrôle rapide vient d'aboutir : se replie selon le réglage (et la punaise).
+#[tauri::command]
+pub fn panel_quick_done(app: AppHandle) {
+    windows::close_if(&app, oniris_core::panel_close::CloseEvent::Quick);
+}
+
 #[tauri::command]
 pub fn pill_resize(app: AppHandle, width: f64, asleep: Option<bool>) -> tauri::Result<()> {
     windows::place_pill(&app, width, asleep.unwrap_or(false))
@@ -49,6 +55,7 @@ pub fn apply_settings(app: &AppHandle, mut settings: Settings) -> Result<(), Str
     let state = app.state::<AppState>();
     settings.weather_city = settings.weather_city.trim().to_string();
     settings.normalize_roots();
+    settings.normalize_header();
     for s in &mut settings.sites {
         s.name = s.name.trim().to_string();
         s.url = s.url.trim().to_string();

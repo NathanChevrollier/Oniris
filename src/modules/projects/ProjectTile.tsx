@@ -76,7 +76,8 @@ export function ProjectTile({ p, now, busy, onResume, onPin, onHide, onOpenDir }
       <span className="sr-only">activité : {days} jours sur 14</span>
       <div className="proj-split">
         <button type="button" className="n" disabled={busy} onClick={() => onResume("normal")}>Reprendre</button>
-        <button type="button" className="o" disabled={busy} onClick={() => onResume("orchestrator")}>⧉ Orchestr.</button>
+        <button type="button" className="o" disabled={busy} onClick={() => onResume("orchestrator")}
+          aria-label="Orchestrateur" title="Reprendre en mode orchestrateur">⧉ <span>Orchestr.</span></button>
       </div>
     </article>
   );

@@ -36,6 +36,7 @@ import "./panel.css";
 const NO_EVENTS: AgendaEvent[] = [];
 const NO_REMINDERS: Reminder[] = [];
 const NO_COLORS: string[] = [];
+const COMPACT_MAIL = ["mails"];
 
 export function Panel() {
   const open = usePanelStore((s) => s.open);
@@ -66,6 +67,8 @@ export function Panel() {
   }, [pendingCount]);
   const [welcome, setWelcome] = useState(false);
   const [colors, setColors] = useState<string[]>(NO_COLORS);
+  // Mails sans compte : la tuile se réduit et laisse la place aux voisines.
+  const [mailEmpty, setMailEmpty] = useState(false);
   const settings = useSettings();
   const now = useNow(60_000, open);
   // La clé du jour recharge la frise après minuit (ou à la réouverture le lendemain).
@@ -109,10 +112,13 @@ export function Panel() {
         <div className="inner" inert={covered}>
           <Header name={settings.user_name} onAccounts={openAccounts} onIris={openIris} onJournal={openJournal} onSettings={openSettings} />
           <IrisReply showBriefing={settings.show_briefing} />
-          <Timeline startHour={settings.timeline_start_hour} endHour={settings.timeline_end_hour} items={[...items, ...dots]} />
-          {!settings.dock_below_search && <WindowDock />}
+          {/* Frise et fenêtres ouvertes partagent une ligne : le dock ne prend que la largeur de ses icônes. */}
+          <div className="strip">
+            <Timeline startHour={settings.timeline_start_hour} endHour={settings.timeline_end_hour} items={[...items, ...dots]} />
+            {!settings.dock_below_search && <WindowDock />}
+          </div>
           <ConfirmQueue subscribe={onConfirm} resolve={toolIpc.resolve} />
-          <CardGrid hidden={settings.hidden_cards} slots={{ music: <MusicCard onAccounts={openAccounts} onColors={setColors} />, mails: <MailCard onAccounts={openAccounts} />, agenda: <AgendaCard />, projects: <ProjectsCard />, notes: <NotesCard />, clipboard: <ClipboardCard />, vps: <FavoritesCard />, pc: <PcCard />, timer: <TimerCard /> }} />
+          <CardGrid hidden={settings.hidden_cards} compact={mailEmpty ? COMPACT_MAIL : undefined} slots={{ music: <MusicCard onAccounts={openAccounts} onColors={setColors} />, mails: <MailCard onAccounts={openAccounts} onEmpty={setMailEmpty} />, agenda: <AgendaCard />, projects: <ProjectsCard />, notes: <NotesCard />, clipboard: <ClipboardCard />, vps: <FavoritesCard />, pc: <PcCard />, timer: <TimerCard /> }} />
           <CommandPalette />
           {settings.dock_below_search && <WindowDock />}
         </div>

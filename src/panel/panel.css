@@ -39,14 +39,12 @@ body.closed .card{animation:held 1s both}
 .inner>*{flex-shrink:0}
 /* Grille : trois rangées qui tiennent dans le panneau. Une rangée prend au plus la hauteur de son contenu ; quand la place
    manque, elles rétrécissent ensemble jusqu'à leur plancher (en px, ou une part de la grille si elle est plus petite ;
-   la première, la plus riche, garde le plus) et le corps des cartes défile. Sous 420 px de grille, le panneau défile. */
-.inner>.grid{--r1:clamp(230px,25.5vh,340px);--r2:clamp(170px,19vh,210px);--r3:clamp(135px,13vh,180px);flex-shrink:1;min-height:420px;
-  grid-template-rows:minmax(min(var(--r1),44%),auto) minmax(min(var(--r2),33%),auto) minmax(min(var(--r3),22%),auto);grid-auto-rows:minmax(var(--r3),auto)}
-/* Tuiles masquées : pas de rangée vide, les cartes se serrent (dense) et la dernière remplit sa rangée. */
-.inner>.grid{grid-auto-flow:row dense}
-.inner>.grid[data-rows="1"]{grid-template-rows:minmax(min(var(--r1),44%),auto)}
-.inner>.grid[data-rows="2"]{grid-template-rows:minmax(min(var(--r1),44%),auto) minmax(min(var(--r2),33%),auto)}
-.inner>.grid>.card:last-child{grid-column:auto/-1}
+   la première, la plus riche, garde le plus) et le corps des cartes défile. Sous 300 px de grille, le panneau défile. */
+.inner>.grid{--r1:clamp(230px,25.5vh,340px);--r2:clamp(170px,19vh,210px);--r3:clamp(135px,13vh,180px);flex-shrink:1;min-height:300px;
+  grid-template-rows:minmax(min(var(--r1),42%),auto) minmax(min(var(--r2),31%),auto) minmax(min(var(--r3),21%),auto);grid-auto-rows:minmax(var(--r3),auto)}
+/* Tuiles masquées : pas de rangée vide ; les largeurs (rangées pleines, sans trou) sont calculées par CardGrid. */
+.inner>.grid[data-rows="1"]{grid-template-rows:minmax(min(var(--r1),42%),auto)}
+.inner>.grid[data-rows="2"]{grid-template-rows:minmax(min(var(--r1),42%),auto) minmax(min(var(--r2),31%),auto)}
 /* Écran de 1080 px ou moins : espacements réduits, texte inchangé. */
 @media (max-height:1100px){
   .inner{padding:14px 22px 2px;gap:8px}
@@ -81,11 +79,14 @@ button.orb-status:hover{color:var(--txt);background:rgba(255,116,72,.12)}
 .brief .spark{flex:none;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:rgba(255,116,72,.2);color:var(--acc)}
 .brief p{font-size:15.5px;line-height:1.55;color:rgba(245,245,247,.9)}
 
-/* frise */
-.tl{position:relative;height:60px;border-radius:18px;background:var(--card);border:1px solid var(--line);overflow:hidden}
+/* frise (et dock des fenêtres sur la même ligne) : basse, encore plus sans événement */
+.strip{display:flex;gap:10px;min-width:0}
+.strip>.wd{flex:0 1 auto;width:auto;max-width:42%;container-type:normal}
+.tl{position:relative;flex:1 1 0;min-width:0;min-height:48px;border-radius:18px;background:var(--card);border:1px solid var(--line);overflow:hidden}
 .tl .hours{position:absolute;inset:0;display:flex}
 .tl .hours div{flex:1;border-left:1px solid rgba(255,255,255,.05);font-size:10.5px;color:var(--txt3);padding:6px 0 0 6px}
-.tl .ev{position:absolute;top:24px;height:30px;border-radius:9px;padding:0 10px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;
+.tl:not(:has(.ev)){min-height:32px}
+.tl .ev{position:absolute;top:20px;height:22px;border-radius:8px;padding:0 10px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;
   white-space:nowrap;overflow:hidden;transition:transform .2s var(--ease);
   background:color-mix(in srgb,var(--c) 28%,transparent);color:color-mix(in srgb,var(--c) 30%,#fff)}
 .tl .ev:hover{transform:translateY(-2px)}

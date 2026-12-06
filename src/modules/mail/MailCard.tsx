@@ -40,7 +40,7 @@ function useOffline(): boolean {
   return offline;
 }
 
-export function MailCard({ onAccounts }: { onAccounts?: () => void }) {
+export function MailCard({ onAccounts, onEmpty }: { onAccounts?: () => void; onEmpty?: (empty: boolean) => void }) {
   const mails = useTopic<MailRow[]>("mail", mailIpc.list, NONE_MAILS);
   const accounts = useTopic<AccountView[]>("accounts", accountsIpc.list, NONE_ACCOUNTS);
   const [tab, setTab] = useState<Bucket>("todo");
@@ -74,8 +74,10 @@ export function MailCard({ onAccounts }: { onAccounts?: () => void }) {
   }, []);
 
   const act = (call: Promise<ToolOutcome>) => void run(call);
+  const empty = accounts.data !== NONE_ACCOUNTS && gmail.length === 0;
+  useEffect(() => onEmpty?.(empty), [empty, onEmpty]);
 
-  if (accounts.data !== NONE_ACCOUNTS && gmail.length === 0) {
+  if (empty) {
     return (
       <Card title="Mails" span={5}>
         <Empty icon={MailPlus} tint="#0a84ff">Connecte un compte Gmail</Empty>

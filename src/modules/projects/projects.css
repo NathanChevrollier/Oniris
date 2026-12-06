@@ -1,6 +1,12 @@
 .proj-all{height:auto;margin:0;padding:0;border:0;background:none;color:var(--txt3);font:inherit;cursor:pointer}
 .proj-all:hover,.proj-all:focus-visible{color:var(--txt);outline:0;text-decoration:underline}
-.projs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.projs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+/* Tuile étroite : 2 projets, puis 1 (les autres restent dans « Tous les projets ») ; « Orchestr. » passe en icône. */
+.card-body:has(>.projs){container:projs/inline-size}
+@container projs (max-width:560px){.projs{grid-template-columns:repeat(2,minmax(0,1fr))}.proj:nth-child(n+3){display:none}}
+@container projs (max-width:300px){.projs{grid-template-columns:1fr}.proj:nth-child(n+2){display:none}}
+.proj{container-type:inline-size}
+@container (max-width:200px){.proj-split .o span{display:none}}
 .proj{position:relative;min-width:0;border-radius:16px;padding:8px 11px;background:rgba(255,255,255,.045);border:1px solid var(--line);display:flex;flex-direction:column;gap:5px;transition:background .3s var(--ease),transform .3s var(--ease)}
 .proj:hover{background:rgba(255,255,255,.08);transform:translateY(-2px)}
 .proj-h{display:flex;align-items:center;gap:9px;padding-right:14px}

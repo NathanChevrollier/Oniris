@@ -1,12 +1,12 @@
 /* Anneau, alarme qui sonne et saisie fixes ; seule la liste défile (carte à hauteur bornée). */
 .tc{min-height:100%;display:flex;flex-direction:column}
 .grid .tc{height:100%}
-.tring{flex:none;position:relative;width:58px;height:58px;margin:0 auto 4px}
+.tring{flex:none;position:relative;width:64px;height:64px;margin:0 auto 4px}
 .tring svg{width:100%;height:100%;transform:rotate(-90deg)}
 .tring circle{fill:none;stroke-width:5}
 .tring .track{stroke:rgba(255,255,255,.1)}
 .tring .arc{stroke:var(--acc);stroke-linecap:round;transition:stroke-dashoffset 1s linear}
-.tmid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 14px;text-align:center}
+.tmid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 7px;text-align:center}
 .tmid b{font:600 15px var(--font);font-feature-settings:"tnum" 1}
 .tmid small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;color:var(--txt3)}
 .tlist{flex:1 1 auto;min-height:40px;list-style:none;margin:0 0 6px;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12.5px}

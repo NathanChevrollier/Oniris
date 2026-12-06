@@ -1,6 +1,6 @@
 import { render, screen, cleanup } from "@testing-library/react";
 import { it, expect, afterEach } from "vitest";
-import { CardGrid } from "./CardGrid";
+import { CardGrid, pack } from "./CardGrid";
 
 afterEach(cleanup);
 
@@ -22,5 +22,20 @@ it("chaque carte a un en-tête fixe et un corps défilant", () => {
   for (const card of container.querySelectorAll(".grid>.card")) {
     expect(card.firstElementChild?.tagName).toBe("H3");
     expect(card.lastElementChild).toHaveClass("card-body", "scroll-area");
+  }
+});
+
+it("pack : rangées pleines de 12 colonnes, sans trou, quelles que soient les tuiles masquées ou compactes", () => {
+  const sum = (r: { span: number }[]) => r.reduce((n, t) => n + t.span, 0);
+  const all = ["music", "mails", "agenda", "projects", "pc", "vps", "notes", "clipboard", "timer"] as const;
+  expect(pack(all).map((r) => r.map((t) => t.span))).toEqual([[4, 5, 3], [6, 3, 3], [4, 5, 3]]);
+  // Mails sans compte : 3 colonnes, la place libérée va aux voisines.
+  const row1 = pack(all, ["mails"])[0];
+  expect(row1.find((t) => t.id === "mails")?.span).toBe(3);
+  expect(sum(row1)).toBe(12);
+  for (const hidden of [["agenda"], ["mails", "notes"], ["music", "projects", "timer"], all.slice(1)]) {
+    const rows = pack(all.filter((id) => !hidden.includes(id)));
+    for (const r of rows) expect(sum(r)).toBe(12);
+    expect(rows.flat().every((t) => t.span >= 3)).toBe(true);
   }
 });

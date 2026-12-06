@@ -1,10 +1,10 @@
-/* Fenêtres ouvertes : bande de verre sous l'en-tête, icônes groupées par application, espaces de travail à droite. */
-.wd{display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;min-width:0;min-height:46px;padding:5px 8px 5px 10px;container-type:inline-size;border-radius:18px;background:var(--card);border:1px solid var(--line)}
-.wd-apps{display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;padding:6px 4px 2px;margin-top:-4px}
+/* Fenêtres ouvertes : bande de verre à droite de la frise (ou sous la recherche), icônes groupées par application, espaces de travail à droite. */
+.wd{display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;min-width:0;min-height:40px;padding:2px 6px 2px 8px;container-type:inline-size;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+.wd-apps{display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;padding:5px 2px 1px;margin-top:-3px}
 .wd-apps::-webkit-scrollbar{display:none}
 .wd-none{font-size:12px;color:var(--txt3);padding-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wd-item{position:relative;display:inline-flex;flex:none}
-.wd-app{position:relative;display:grid;place-items:center;width:38px;height:36px;border-radius:11px;border:1px solid transparent;background:none;color:var(--txt2);cursor:pointer;
+.wd-app{position:relative;display:grid;place-items:center;width:36px;height:32px;border-radius:10px;border:1px solid transparent;background:none;color:var(--txt2);cursor:pointer;
   transition:background .2s,border-color .2s,transform .2s var(--ease)}
 .wd-app img{display:block;transition:opacity .2s}
 .wd-app:hover{background:var(--card-h);border-color:var(--line);transform:translateY(-1px)}
@@ -16,7 +16,7 @@
 .wd-app b{position:absolute;top:-3px;right:-2px;min-width:15px;height:15px;padding:0 4px;border-radius:999px;font-size:9.5px;font-weight:600;line-height:15px;text-align:center;
   background:rgba(255,255,255,.16);color:var(--txt);border:1px solid var(--line2)}
 .wd-ws{flex:none}
-.wd-btn{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.045);
+.wd-btn{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.045);
   color:var(--txt2);font:500 12px var(--font);cursor:pointer;transition:background .2s,color .2s,border-color .2s}
 .wd-btn:hover,.wd-btn.on{color:var(--txt);background:var(--card-h);border-color:var(--line2)}
 

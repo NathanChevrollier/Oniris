@@ -112,15 +112,16 @@ export function Panel() {
         <div className="inner" inert={covered}>
           <Header name={settings.user_name} onAccounts={openAccounts} onIris={openIris} onJournal={openJournal} onSettings={openSettings} />
           <IrisReply showBriefing={settings.show_briefing} />
-          {/* Frise et fenêtres ouvertes partagent une ligne : le dock ne prend que la largeur de ses icônes. */}
+          {/* « timeline » : frise et fenêtres partagent une ligne, le dock ne prend que la largeur de ses icônes. */}
           <div className="strip">
             <Timeline startHour={settings.timeline_start_hour} endHour={settings.timeline_end_hour} items={[...items, ...dots]} />
-            {!settings.dock_below_search && <WindowDock />}
+            {settings.dock_position === "timeline" && <WindowDock />}
           </div>
+          {settings.dock_position === "row" && <WindowDock />}
           <ConfirmQueue subscribe={onConfirm} resolve={toolIpc.resolve} />
           <CardGrid hidden={settings.hidden_cards} compact={mailEmpty ? COMPACT_MAIL : undefined} slots={{ music: <MusicCard onAccounts={openAccounts} onColors={setColors} />, mails: <MailCard onAccounts={openAccounts} onEmpty={setMailEmpty} />, agenda: <AgendaCard />, projects: <ProjectsCard />, notes: <NotesCard />, clipboard: <ClipboardCard />, vps: <FavoritesCard />, pc: <PcCard />, timer: <TimerCard /> }} />
           <CommandPalette />
-          {settings.dock_below_search && <WindowDock />}
+          {settings.dock_position === "search" && <WindowDock />}
         </div>
         <Handle pct={pct} panel={panel} inert={covered} />
         <Welcome covered={accountsOpen || settingsAt !== null} onActive={setWelcome} onGo={goTo} />

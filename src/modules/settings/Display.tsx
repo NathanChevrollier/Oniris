@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Group, Row, Toggle, useSet } from "./controls";
+import { Choice, Group, Row, Toggle, useSet } from "./controls";
 
 /** Tuiles du panneau (ids de `SlotId`) et sous-éléments masquables, dans l'ordre d'affichage. */
 export const SHOWN: [id: string, label: string, desc?: string][] = [
@@ -27,7 +27,7 @@ export function Display() {
       <Group title="Panneau">
         <Toggle k="show_briefing" label="Afficher le briefing" desc="Le message d'IRIS tout en haut du panneau, avec ses boutons d'action." />
         <Toggle k="show_try" label="Afficher les suggestions « Essaie »" desc="Les exemples de demandes sous la barre de recherche, quand elle est vide." />
-        <Toggle k="dock_below_search" label="Fenêtres ouvertes sous la barre de recherche" desc="Désactivé : la barre des fenêtres reste sous la frise du jour." />
+        <Choice k="dock_position" label="Barre des fenêtres ouvertes" options={[["timeline", "À droite de la frise"], ["row", "Rangée sous la frise"], ["search", "Sous la barre de recherche"]]} />
       </Group>
       <Group title="Éléments affichés" note="Une tuile décochée disparaît du panneau et les autres se serrent.">
         {SHOWN.map(([id, label, desc]) => <Shown key={id} id={id} label={label} desc={desc} />)}

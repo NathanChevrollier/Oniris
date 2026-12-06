@@ -39,12 +39,13 @@ body.closed .card{animation:held 1s both}
 .inner>*{flex-shrink:0}
 /* Grille : trois rangées qui tiennent dans le panneau. Une rangée prend au plus la hauteur de son contenu ; quand la place
    manque, elles rétrécissent ensemble jusqu'à leur plancher (en px, ou une part de la grille si elle est plus petite ;
-   la première, la plus riche, garde le plus) et le corps des cartes défile. Sous 300 px de grille, le panneau défile. */
-.inner>.grid{--r1:clamp(230px,25.5vh,340px);--r2:clamp(170px,19vh,210px);--r3:clamp(135px,13vh,180px);flex-shrink:1;min-height:300px;
-  grid-template-rows:minmax(min(var(--r1),42%),auto) minmax(min(var(--r2),31%),auto) minmax(min(var(--r3),21%),auto);grid-auto-rows:minmax(var(--r3),auto)}
+   la première, la plus riche, garde le plus) et le corps des cartes défile. Les parts (--h = hauteur hors espacements)
+   font 100 % : les planchers ne dépassent jamais la grille. Sous 300 px de grille, le panneau défile. */
+.inner>.grid{--r1:clamp(230px,25.5vh,340px);--r2:clamp(170px,19vh,210px);--r3:clamp(135px,13vh,180px);--h:calc(100% - 2 * var(--gap));flex-shrink:1;min-height:300px;
+  grid-template-rows:minmax(min(var(--r1),calc(var(--h) * .44)),auto) minmax(min(var(--r2),calc(var(--h) * .33)),auto) minmax(min(var(--r3),calc(var(--h) * .23)),auto);grid-auto-rows:minmax(var(--r3),auto)}
 /* Tuiles masquées : pas de rangée vide ; les largeurs (rangées pleines, sans trou) sont calculées par CardGrid. */
-.inner>.grid[data-rows="1"]{grid-template-rows:minmax(min(var(--r1),42%),auto)}
-.inner>.grid[data-rows="2"]{grid-template-rows:minmax(min(var(--r1),42%),auto) minmax(min(var(--r2),31%),auto)}
+.inner>.grid[data-rows="1"]{grid-template-rows:minmax(min(var(--r1),100%),auto)}
+.inner>.grid[data-rows="2"]{grid-template-rows:minmax(min(var(--r1),calc((100% - var(--gap)) * .57)),auto) minmax(min(var(--r2),calc((100% - var(--gap)) * .43)),auto)}
 /* Écran de 1080 px ou moins : espacements réduits, texte inchangé. */
 @media (max-height:1100px){
   .inner{padding:14px 22px 2px;gap:8px}

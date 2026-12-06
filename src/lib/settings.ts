@@ -131,8 +131,8 @@ export type Settings = {
   glass_app_boost: boolean;
   /** Icônes de la rangée de contrôles rapides, dans l'ordre d'affichage. */
   header_items: HeaderItem[];
-  /** Barre des fenêtres ouvertes sous la barre de recherche (faux : sous la frise). */
-  dock_below_search: boolean;
+  /** Barre des fenêtres ouvertes : à droite de la frise, en rangée sous la frise, ou sous la barre de recherche. */
+  dock_position: "timeline" | "row" | "search";
   /** Briefing tout en haut ; rangée « Essaie : … » sous la barre de recherche. */
   show_briefing: boolean;
   show_try: boolean;
@@ -212,7 +212,7 @@ export const DEFAULT_SETTINGS: Settings = {
   glass_opacity: 58,
   glass_app_boost: true,
   header_items: HEADER_IDS.map((id) => ({ id, visible: true })),
-  dock_below_search: false,
+  dock_position: "timeline",
   show_briefing: true,
   show_try: true,
   hidden_cards: [],

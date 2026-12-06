@@ -234,8 +234,11 @@ pub struct Settings {
     pub glass_app_boost: bool,
     /// Icônes de la rangée de contrôles rapides, dans l'ordre d'affichage ; voir `normalize_header`.
     pub header_items: Vec<HeaderItem>,
-    /// Barre des fenêtres ouvertes sous la barre de recherche (faux : sous la frise).
-    pub dock_below_search: bool,
+    /// Ancien réglage « fenêtres sous la recherche » : lu une fois pour migrer vers `dock_position`, jamais réécrit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dock_below_search: Option<bool>,
+    /// Barre des fenêtres ouvertes : `timeline` (à droite de la frise), `row` (rangée sous la frise) ou `search` (sous la recherche).
+    pub dock_position: String,
     /// Briefing d'IRIS tout en haut du panneau.
     pub show_briefing: bool,
     /// Rangée « Essaie : … » sous la barre de recherche.
@@ -322,7 +325,8 @@ impl Default for Settings {
             glass_opacity: 58,
             glass_app_boost: true,
             header_items: HEADER_IDS.map(|id| HeaderItem { id: id.into(), visible: true }).to_vec(),
-            dock_below_search: false,
+            dock_below_search: None,
+            dock_position: "timeline".into(),
             show_briefing: true,
             show_try: true,
             hidden_cards: Vec::new(),
@@ -605,6 +609,10 @@ impl Settings {
             errs.push("mode jeu : listen ou sleep".into());
             self.game_mode_stance = d.game_mode_stance.clone();
         }
+        if !matches!(self.dock_position.as_str(), "timeline" | "row" | "search") {
+            errs.push("barre des fenêtres : timeline, row ou search".into());
+            self.dock_position = d.dock_position.clone();
+        }
         if !matches!(self.glass_mode.as_str(), "auto" | "manual") {
             errs.push("verre : auto ou manual".into());
             self.glass_mode = d.glass_mode.clone();
@@ -644,6 +652,9 @@ pub fn load_settings(conn: &Connection) -> Result<Settings, CoreError> {
             Ok(mut s) => {
                 if let Some(keep) = s.panel_keep_on_other_screen.take() {
                     s.panel_close_other_screen = !keep; // migration : valeur de l'utilisateur conservée, inversée
+                }
+                if s.dock_below_search.take() == Some(true) {
+                    s.dock_position = "search".into(); // migration : l'ancien booléen choisissait « sous la recherche »
                 }
                 let errs = s.fix();
                 if !errs.is_empty() {
@@ -934,6 +945,22 @@ mod tests {
         let s = load(r#"{"panel_keep_on_other_screen":true}"#);
         assert!(!serde_json::to_string(&s).unwrap().contains("panel_keep_on_other_screen"));
     }
+    #[test] fn settings_ancien_dock_migre_vers_position() {
+        let load = |json: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut c = open_db(&dir.path().join("t.db")).unwrap();
+            migrate(&mut c, CORE_MIGRATIONS).unwrap();
+            c.execute("INSERT INTO settings(id, json) VALUES (1, ?1)", [json]).unwrap();
+            load_settings(&c).unwrap()
+        };
+        assert_eq!(load(r#"{"dock_below_search":true}"#).dock_position, "search");
+        assert_eq!(load(r#"{"dock_below_search":false}"#).dock_position, "timeline");
+        assert_eq!(load("{}").dock_position, "timeline");
+        assert_eq!(load(r#"{"dock_position":"row"}"#).dock_position, "row");
+        assert_eq!(load(r#"{"dock_position":"haut"}"#).dock_position, "timeline");
+        let s = load(r#"{"dock_below_search":true}"#);
+        assert!(!serde_json::to_string(&s).unwrap().contains("dock_below_search"));
+    }
     #[test] fn delai_de_survol_forge_en_base_revient_au_defaut() {
         let dir = tempfile::tempdir().unwrap();
         let mut c = open_db(&dir.path().join("t.db")).unwrap();
@@ -984,7 +1011,7 @@ mod tests {
     #[test]
     fn cartes_masquees_filtrees() {
         let d = Settings::default();
-        assert!(d.hidden_cards.is_empty() && d.show_briefing && d.show_try && !d.dock_below_search);
+        assert!(d.hidden_cards.is_empty() && d.show_briefing && d.show_try && d.dock_position == "timeline");
         let mut s = Settings { hidden_cards: ["mails", "x", "mails", "sites"].map(String::from).to_vec(), ..Settings::default() };
         assert!(s.fix().is_empty());
         assert_eq!(s.hidden_cards, ["mails", "sites"]);

@@ -31,12 +31,16 @@ const panelWith = async (patch: Partial<Settings>) => {
 };
 const dock = () => screen.getByRole("navigation", { name: "Fenêtres ouvertes" });
 
-it("dock : sous la frise par défaut, sous la barre de recherche si demandé", async () => {
+it("dock : à droite de la frise par défaut, en rangée sous la frise, ou sous la barre de recherche", async () => {
   await panelWith({});
-  const palette = document.querySelector(".palette")!;
-  expect(dock().compareDocumentPosition(palette) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(dock().parentElement).toHaveClass("strip");
   cleanup();
-  await panelWith({ dock_below_search: true });
+  await panelWith({ dock_position: "row" });
+  await waitFor(() => expect(dock().parentElement).toHaveClass("inner"));
+  expect(document.querySelector(".strip")!.compareDocumentPosition(dock()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(dock().compareDocumentPosition(document.querySelector(".palette")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  cleanup();
+  await panelWith({ dock_position: "search" });
   await waitFor(() => expect(document.querySelector(".palette")!.compareDocumentPosition(dock()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
 });
 

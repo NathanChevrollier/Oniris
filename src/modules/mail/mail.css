@@ -26,8 +26,12 @@
 .card .mail-btn{display:inline-flex;align-items:center;gap:5px;height:26px;margin:0;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--txt);font:12px var(--font);cursor:pointer}
 .card .mail-btn:disabled{opacity:.5;cursor:default}
 .mail-cta{margin-top:10px}
-.mail-reauth{display:block;width:100%;margin:0 0 10px;padding:7px 10px;border-radius:12px;border:1px solid rgba(255,159,10,.35);background:rgba(255,159,10,.14);color:#ffc470;font:12px var(--font);text-align:left;cursor:pointer}
+/* `.card .mail-reauth` : passe devant `.card button` (hauteur fixe de 30 px), sinon le texte sur 2 lignes déborde sur les onglets. */
+.card .mail-reauth{flex:none;display:block;width:100%;height:auto;margin:0 0 10px;padding:7px 10px;border-radius:12px;border:1px solid rgba(255,159,10,.35);background:rgba(255,159,10,.14);color:#ffc470;font:12px var(--font);text-align:left;cursor:pointer}
 .mail-view{height:340px;max-height:100%;overflow-y:auto;overflow-x:hidden;container:mail/inline-size}
+/* Dans la grille : bannière puis liste, la liste prend le reste de la carte et défile seule. */
+.grid .card-body:has(>.mail-view){display:flex;flex-direction:column}
+.grid .mail-view{flex:1 1 auto;min-height:0;height:auto;max-height:none}
 .mail-reader{display:flex;flex-direction:column;gap:8px}
 .mail-rbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .mail-rsp{flex:1}
